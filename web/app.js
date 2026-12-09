@@ -550,11 +550,16 @@ function togglePlay() { video.paused ? video.play().catch(() => {}) : video.paus
 function toggleFullscreen() {
   if (document.fullscreenElement) document.exitFullscreen(); else $("#stage").requestFullscreen && $("#stage").requestFullscreen().catch(() => {});
 }
-function setMuted(m) { video.muted = m; prefs.muted = m; savePrefs(); syncVolumeUI(); }
+function setMuted(m) {
+  // unmuting after the slider was dragged to 0: bring back the last volume you had (not 0)
+  if (!m && video.volume === 0) { video.volume = clamp(Number(prefs.lastVolume) || 1, 0.01, 1); prefs.volume = video.volume; }
+  video.muted = m; prefs.muted = m; savePrefs(); syncVolumeUI();
+}
+const toggleMute = () => setMuted(!(video.muted || video.volume === 0));
 function syncVolumeUI() {
   const lv = video.muted ? 0 : video.volume;
   $("#vol").value = lv; $("#vol").style.setProperty("--v", lv);
-  $("#btnMute").classList.toggle("alt", video.muted || video.volume === 0);   // alt = "Unmute" + crossed-out speaker
+  $("#btnMute").classList.toggle("alt", video.muted || video.volume === 0);   // alt = "Unmute" + speaker with waves (icon = what a click does, like Play)
   $("#btnPlay").classList.toggle("alt", !video.paused);                      // alt = "Pause" + two bars
 }
 video.addEventListener("click", togglePlay);
@@ -563,12 +568,14 @@ $("#stage").addEventListener("contextmenu", e => e.preventDefault());
 video.addEventListener("play", syncVolumeUI); video.addEventListener("pause", syncVolumeUI);
 video.addEventListener("volumechange", syncVolumeUI);
 $("#btnPlay").onclick = e => { togglePlay(); e.currentTarget.blur(); };
-$("#btnMute").onclick = e => { setMuted(!(video.muted || video.volume === 0)); e.currentTarget.blur(); };
+$("#btnMute").onclick = e => { toggleMute(); e.currentTarget.blur(); };
 $("#vol").addEventListener("input", e => {
   const v = +e.target.value; video.volume = v; video.muted = v === 0 ? true : false;
   prefs.volume = v; prefs.muted = video.muted; savePrefs();
 });
-$("#vol").addEventListener("change", e => e.target.blur());
+// remember the volume you settled on (where you let go, or where a drag to 0 started), for Unmute
+$("#vol").addEventListener("pointerdown", () => { if (!video.muted && video.volume > 0) { prefs.lastVolume = video.volume; savePrefs(); } });
+$("#vol").addEventListener("change", e => { if (+e.target.value > 0) { prefs.lastVolume = +e.target.value; savePrefs(); } e.target.blur(); });
 video.volume = clamp(Number(prefs.volume), 0, 1); video.muted = !!prefs.muted; syncVolumeUI();
 
 
@@ -634,7 +641,7 @@ document.addEventListener("keydown", e => {
   if (k === " ") { e.preventDefault(); togglePlay(); }
   else if (k === "f" || k === "F") toggleFullscreen();
   else if (k === "c" || k === "C") { const m = S.shown[S.activeIdx]; if (m && S.cur && S.cur.video) clipFromMarker(m); else toast("No event reached yet - press I / O to set the clip range yourself."); }
-  else if (k === "m" || k === "M") setMuted(!video.muted);
+  else if (k === "m" || k === "M") toggleMute();
   else if (k === "ArrowRight") { e.preventDefault(); video.currentTime += 5; }
   else if (k === "ArrowLeft") { e.preventDefault(); video.currentTime -= 5; }
   else if (k === "n" || k === "N") jump(1);

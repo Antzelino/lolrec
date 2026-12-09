@@ -26,8 +26,8 @@ with sync_playwright() as p:
     # icons: one visible icon per button, the right one for the state; Play/Pause never changes size either
     ICON = """(id => [...document.querySelectorAll('#'+id+' svg.bi')].filter(s => getComputedStyle(s).display !== 'none')
                  .map(s => s.querySelector('use').getAttribute('href') + ':' + Math.round(s.getBoundingClientRect().width)))"""
-    ok(pg.evaluate(f"{ICON}('btnMute')") == ["#i-sound:12"] and pg.evaluate(f"{ICON}('btnSettings')") == ["#i-gear:13"],
-       f"Mute shows the speaker, Settings the gear: {pg.evaluate(f'{ICON}(\"btnMute\")')} {pg.evaluate(f'{ICON}(\"btnSettings\")')}")
+    ok(pg.evaluate(f"{ICON}('btnMute')") == ["#i-muted:14"] and pg.evaluate(f"{ICON}('btnSettings')") == ["#i-gear:13"],
+       f"Mute shows the crossed-out speaker (icon = action, like Play), Settings the gear: {pg.evaluate(f'{ICON}(\"btnMute\")')} {pg.evaluate(f'{ICON}(\"btnSettings\")')}")
     looks = pg.evaluate("""[...document.querySelectorAll('.icbtn svg.bi')].map(s => { const c = getComputedStyle(s);
                return c.backgroundColor + '|' + c.borderTopWidth; })""")
     ok(set(looks) == {"rgba(0, 0, 0, 0)|0px"}, f"button icons have no background or border of their own (they sit on the button's colour): {set(looks)}")
@@ -40,7 +40,7 @@ with sync_playwright() as p:
     pw2 = pg.evaluate("document.getElementById('btnPlay').getBoundingClientRect().width"); i2 = pg.evaluate(f"{ICON}('btnPlay')"); t2 = pg.inner_text("#btnPlay")
     pg.screenshot(path=str(SHOTS / "layout_icons_playing.png"), clip=pg.locator("#transport").bounding_box())
     pg.evaluate("video.pause(); video.muted = false"); pg.wait_for_timeout(100)
-    ok(i1 == ["#i-play:12"] and t1 == "Play" and i2 == ["#i-pause:12"] and t2 == "Pause" and im == ["#i-muted:12"] and pw1 == pw2,
+    ok(i1 == ["#i-play:12"] and t1 == "Play" and i2 == ["#i-pause:12"] and t2 == "Pause" and im == ["#i-sound:14"] and pw1 == pw2,
        f"icons follow the state (paused {i1} {t1!r}, playing {i2} {t2!r}, muted {im}) and Play/Pause keeps its width ({pw1}/{pw2})")
     pg.screenshot(path=str(SHOTS / "layout_icons_settings.png"), clip=pg.locator("#sidefoot").bounding_box())
     ok(pg.evaluate("[video.volume, video.muted, document.getElementById('vol').value]")==[1,False,"1"], "default: viewer volume is exactly 100% and unmuted")
@@ -48,6 +48,18 @@ with sync_playwright() as p:
     pg.mouse.move(box["x"]+box["width"]/2,y); pg.mouse.down(); pg.mouse.move(box["x"]-60,y,steps=5); pg.mouse.up()
     ok(pg.evaluate("video.volume")==0 and pg.evaluate("video.muted") and pg.evaluate("getComputedStyle(vol).getPropertyValue('--v').trim()")=="0", "dragging fully left gives exactly 0 (muted)")
     pg.screenshot(path=str(SHOTS / "ui_vol0.png"), clip={"x":box["x"]-150,"y":box["y"]-20,"width":400,"height":50})
+    # Unmute after dragging to 0 brings back the volume you had before (button and M key)
+    pg.mouse.move(box["x"]+5,y); pg.mouse.down(); pg.mouse.move(box["x"]+box["width"]*0.4,y,steps=5); pg.mouse.up()
+    before = pg.evaluate("video.volume")
+    pg.mouse.move(box["x"]+box["width"]/2,y); pg.mouse.down(); pg.mouse.move(box["x"]-60,y,steps=5); pg.mouse.up()
+    ok(pg.evaluate("video.volume")==0 and pg.inner_text("#btnMute")=="Unmute", f"slider at 0 (was {before:.2f}) shows Unmute")
+    pg.click("#btnMute")
+    v = pg.evaluate("[video.volume, video.muted, +document.getElementById('vol').value]")
+    ok(0.2 < before < 0.6 and abs(v[0]-before) < 0.01 and v[1] is False and abs(v[2]-before) < 0.01 and pg.inner_text("#btnMute")=="Mute",
+       f"Unmute after dragging to 0 restores the previous volume {before:.2f}: {v}")
+    pg.mouse.move(box["x"]+box["width"]/2,y); pg.mouse.down(); pg.mouse.move(box["x"]-60,y,steps=5); pg.mouse.up()
+    pg.mouse.click(5, 5); pg.keyboard.press("m")
+    ok(abs(pg.evaluate("video.volume")-before) < 0.01 and not pg.evaluate("video.muted"), "the M key does the same")
     pg.mouse.move(box["x"]+5,y); pg.mouse.down(); pg.mouse.move(box["x"]+box["width"]+60,y,steps=5); pg.mouse.up()
     ok(pg.evaluate("video.volume")==1 and not pg.evaluate("video.muted"), "dragging fully right gives exactly 100% and unmutes")
     pg.screenshot(path=str(SHOTS / "ui_vol1.png"), clip={"x":box["x"]-150,"y":box["y"]-20,"width":400,"height":50})

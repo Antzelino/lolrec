@@ -78,7 +78,7 @@ else's kills and multikills.
 **Layout**: the video, controls, timeline and Events list always fit the window with no page scrolling; the video and the Events list share the leftover height. Lists that scroll (Events, History, Clips) use a thin dark scrollbar that matches the page.
 
 **Player**: there are no browser controls on the video. Click the video (or press Space) to play/pause, use the Play (▶/❚❚), Mute (speaker) and
-volume controls directly under the video (`M` mutes, `F` is fullscreen). The volume only affects this viewer, never exported clips.
+volume controls directly under the video (`M` mutes, `F` is fullscreen). The volume only affects this viewer, never exported clips. Unmute (or `M`) after dragging the slider to 0 brings back the volume you had before.
 
 **Events list** (under the timeline) works like YouTube's captions: the event the video has reached is highlighted and the list
 scrolls to keep it centered. It stops scrolling while your mouse is over the list, and if you scroll it by hand a *Follow video*

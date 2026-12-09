@@ -207,6 +207,9 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 /* icon buttons: an inline SVG icon (1em, text colour) left of the word */
 .btn.icbtn { display: inline-flex; align-items: center; gap: 6px; }
 .btn.icbtn svg.bi { width: 1em; height: 1em; flex: none; fill: currentColor; }
+/* optical fixes: the speaker (thin waves) reads smaller than the solid triangle; the gear sits visually high next to text */
+.btn.icbtn svg.bi.bi-lg { width: 1.2em; height: 1.2em; margin: -0.1em 0; }
+.btn.icbtn svg.bi.bi-low { transform: translateY(0.08em); }
 /* Play/Pause and Mute/Unmute: both words share one grid cell, the hidden one only reserves width -> no jumping */
 .btn.icbtn .lbl { display: inline-grid; }
 .btn.icbtn .lbl > span { grid-area: 1 / 1; text-align: left; }
