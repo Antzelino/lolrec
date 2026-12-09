@@ -23,8 +23,8 @@ Golden standard (the owner's words): **File Pilot** - a single small executable,
 needed.
 
 **Done (Dec 2026)**: `py build.py` -> `dist/lolrec.exe`, one file, **19 MB** (53 MB with the standard ffmpeg), Python + packages
-+ `web/` + our own slim ffmpeg inside, runs on a PC with nothing installed; data lives next to the exe; no pip, no self-restart;
-first start adds the Start-menu and start-up entries; leftovers in Temp from a killed copy are removed. The slim ffmpeg
++ `web/` + our own slim ffmpeg inside, runs on a PC with nothing installed; data lives in `%LOCALAPPDATA%\lolrec` (same as a checkout), games in `Videos\lolrec` by default; no pip, no self-restart;
+the first start adds the start-up entry (no Start-menu entry: that is for the installer); leftovers in Temp from a killed copy are removed. The slim ffmpeg
 (`tools/ffmpeg-build`, 11 MB, built with MSYS2) has only what lolrec uses. The `package` test suite builds the exe and runs it
 alone in an empty folder (starts, viewer, records a game, makes a clip, one copy only, crash recovery).
 
@@ -33,7 +33,7 @@ alone in an empty folder (starts, viewer, records a game, makes a clip, one copy
 - A little more: check what else in the 19 MB can go (Python modules, flask extras); more is not needed for now.
 - One-file unpacks ~30 MB into Temp on every start (was 124 MB): fine for now.
 - **Later, a minimal installer** wrapped around the exe (per-user, no admin rights): Start-menu entry, start with Windows,
-  uninstaller. It must never touch `games/` or `config.json`.
+  uninstaller. It must never touch the games folder or `%LOCALAPPDATA%\lolrec` (settings, cache).
 - Updates: an update check on start against a releases page comes after the installer, not before.
 - Known caveat: single-file PyInstaller programs are sometimes flagged by antivirus software; code-signing would fix that.
 

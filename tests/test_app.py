@@ -12,7 +12,7 @@ from common import BASE, PORT
 
 setup()
 try:
-    # ---- start (like the Start-menu entry the first time: open the viewer, say hello)
+    # ---- start (like the first double-click: open the viewer, say hello)
     t = time.time()
     first = start("--supervise", "--open", "--welcome")
     pid1 = app_up()

@@ -277,6 +277,6 @@ def copy_file_to_clipboard(path: Path) -> None:
         raise ClipError("copying a file to the clipboard only works on Windows")
     env = dict(os.environ, LOLREC_CLIP=str(path))
     r = subprocess.run(["powershell", "-NoProfile", "-Command", "Set-Clipboard -LiteralPath $env:LOLREC_CLIP"],
-                       env=env, capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                       env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0:
         raise ClipError("could not copy: " + (r.stderr or "").strip()[:200])

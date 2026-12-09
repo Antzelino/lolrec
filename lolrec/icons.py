@@ -14,9 +14,9 @@ from pathlib import Path
 
 import requests
 
-from .config import ROOT
+from .config import DATA
 
-CACHE = ROOT / "cache"
+CACHE = DATA / "cache"
 _LOCK = threading.Lock()
 _failed: dict = {}            # name -> time of the last failed attempt (do not hammer the network)
 FAIL_RETRY_SECONDS = 600

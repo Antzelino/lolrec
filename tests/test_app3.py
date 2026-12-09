@@ -43,7 +43,7 @@ try:
     r = console()
     ok(r.returncode == 0 and "already running" in r.stdout and desktop().count("open-viewer") == 2,
        f"Start lolrec.bat while running: opens the viewer ({r.stdout.strip()!r})")
-    # ... and when it is not running: starts it in the background, adds the Start-menu entry, then the console closes
+    # ... and when it is not running: starts it in the background, then the console closes
     kill(launcher_pids()[-1])
     wait(lambda: not alive(pid6), 15, "the app to close")
     (PROJ / "cache" / "welcomed").unlink(missing_ok=True)
@@ -54,7 +54,7 @@ try:
        f"Start lolrec.bat starts lolrec and returns ({time.time() - t:.1f} s)")
     pid7 = app_up()
     d = desktop()
-    ok("shortcut\t" in d and "lolrec.lnk" in d and "app.pyw" in d, "... adds lolrec to the Start menu")
+    ok("shortcut" not in d and "lolrec.lnk" not in d, "... adds no Start-menu entry")
     ok(d.count("open-viewer") == 3 and d.count("notify\tlolrec is running") == 1, "... opens the viewer and says hello (first time)")
     print("APP LIFE-CYCLE TESTS (2) OK")
 finally:

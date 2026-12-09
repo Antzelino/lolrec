@@ -46,6 +46,7 @@ SUITES = {
     "ui": "browser",         # the big browser test, part 1: timeline, seeking, dragging, zoom, shortcuts, frame steps
     "capture": "recorder",   # the real recorder films a real test window: picture, sound, colours, timing, window closing
     "window": "browser",     # lolrec's own app window (Edge/Chrome in app mode): opens, is called "LoL Recorder", closes cleanly
+    "save": "recorder",      # saving never hangs or loses a recording; a picture that stopped is started again
     "session": "recorder",   # recorder against a fake game (also checks that recording stops when the game closes)
     "ui2": "browser",        # the big browser test, part 2: History, event rows, player controls, deleting games, settings
     "resize": "browser",     # resizable panes
@@ -64,6 +65,7 @@ SLOTS = {name: i + 1 for i, name in enumerate(SUITES)}   # each suite's own app 
 LIB_SLOT = 99                                            # where make_library.py builds the library
 # children print champion names etc.; make them UTF-8 whatever Python/Windows locale runs them
 ENV = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "LOLREC_TEST_NO_PROC": "1"}
+ENV.pop("LOLREC_DATA", None)               # (likewise: every suite and every test viewer gets its own slot's)
 ENV.pop("LOLREC_TEST_DESKTOP_LOG", None)   # (common.py set slot 0's here; each suite sets its own slot's)
 # every port the tests listen on or must find empty: viewers, mock League APIs (29990 session, 29991 library,
 # 29994 edge, 29995 app2, 29996 package), mock Data Dragon, "no API here" (29993)
@@ -166,7 +168,7 @@ def run_suite(name, library):
             desktop_log = WORK / f"desktop{slot}.log"
             desktop_log.unlink(missing_ok=True)   # "Show in folder" / "Copy file" are logged here, never really done
             viewer = subprocess.Popen([PY, "viewer.py"], cwd=proj, stdout=open(WORK / f"viewer{slot}.log", "w", encoding="utf-8"),
-                                      stderr=subprocess.STDOUT, env={**ENV, "LOLREC_TEST_DESKTOP_LOG": str(desktop_log)})
+                                      stderr=subprocess.STDOUT, env={**ENV, "LOLREC_TEST_DESKTOP_LOG": str(desktop_log), "LOLREC_DATA": str(proj)})
             if not wait_http(f"http://127.0.0.1:{viewer_port(slot)}/api/config"):
                 log.write_text(f"the viewer did not start - see tests/.work/viewer{slot}.log\n", encoding="utf-8")
                 return name, ok, time.time() - t0

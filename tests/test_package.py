@@ -1,6 +1,7 @@
-"""The portable lolrec.exe (build.py): builds it, then runs it by itself in an empty folder - nothing but the exe next to a
-config.json - as a friend's PC would: it starts, serves the viewer (web files inside it), records a game with its own
-ffmpeg, makes a clip, starts only once, recovers from a crash, and writes nothing outside its folder.
+"""The portable lolrec.exe (build.py): builds it, then runs it by itself in an empty folder - nothing but the exe - as a
+friend's PC would: it starts, serves the viewer (web files inside it), records a game with its own ffmpeg, makes a clip,
+starts only once, recovers from a crash, keeps its settings/cache/log in "%LOCALAPPDATA%/lolrec" (here a made-up
+LOCALAPPDATA inside the folder, so the real one is never touched), adds no Start-menu entry, and writes nothing else.
 Test mode as always: desktop actions only go to the desktop log, no real League process, a generated picture."""
 import http.server
 import json
@@ -19,7 +20,8 @@ from common import BASE, DESKTOP_LOG, PORT, PROJ, ROOT, SLOT, WORK, fresh_projec
 MOCK_PORT = 29996
 RUN = WORK / f"pkg{SLOT}"            # where the exe runs: its own folder
 T0 = time.time()
-LOG = RUN / "logs" / "lolrec.log"
+DATA_RUN = RUN / "appdata" / "lolrec"   # what it will think %LOCALAPPDATA%/lolrec is
+LOG = DATA_RUN / "logs" / "lolrec.log"
 SLIM = ROOT / "build" / "ffmpeg" / "ffmpeg.exe"   # our own slim ffmpeg (tools/ffmpeg-build), when it has been built
 EXE_MB_LIMIT = 40 if SLIM.is_file() else 90       # a safety net against bundling something huge by accident
 
@@ -131,7 +133,8 @@ try:
     shutil.copy2(built, RUN / "lolrec.exe")
     cfg = test_config(RUN, PORT) | {"live_client_url": f"http://127.0.0.1:{MOCK_PORT}", "poll_interval": 0.5,
                                                   "start_with_windows": True}
-    (RUN / "config.json").write_text(json.dumps(cfg))
+    DATA_RUN.mkdir(parents=True)
+    (DATA_RUN / "config.json").write_text(json.dumps(cfg))
     DESKTOP_LOG.unlink(missing_ok=True)
     # the exe unpacks itself into Temp: give it a Temp of its own, with two old unpack folders (one is lolrec's, one is not)
     tmp = RUN / "tmp"
@@ -141,7 +144,8 @@ try:
         if mark:
             (tmp / name / "lolrec.marker").write_text("lolrec")
     env = {**os.environ, "LOLREC_TEST_DESKTOP_LOG": str(DESKTOP_LOG), "LOLREC_TEST_NO_PROC": "1",
-           "LOLREC_TEST_CAPTURE": "fake", "TEMP": str(tmp), "TMP": str(tmp)}
+           "LOLREC_TEST_CAPTURE": "fake", "TEMP": str(tmp), "TMP": str(tmp), "LOCALAPPDATA": str(RUN / "appdata")}
+    env.pop("LOLREC_DATA", None)    # (the other suites' way to move the data folder: here the default path is what is tested)
 
     def start():
         # (a pipe, not DEVNULL: Windows calls the null device a console, and lolrec.exe would take its console path.
@@ -159,10 +163,11 @@ try:
     desk = DESKTOP_LOG.read_text(encoding="utf-8")
     exe = str(RUN / "lolrec.exe")
     ok(f"{exe} --autostart" in desk, "the start-up entry points at the exe")
-    ok("lolrec.lnk" in desk and f"-> {exe}" in desk, "the Start-menu entry points at the exe")
-    ok(desk.index("lolrec.lnk") < desk.index("autostart"), "... made by the first start itself, before the app runs")
+    ok("shortcut" not in desk and "lolrec.lnk" not in desk, "it adds no Start-menu entry (that is for an installer)")
+    ok((DATA_RUN / "cache" / "welcomed").is_file() and (DATA_RUN / "logs" / "lolrec.log").is_file(),
+       "its cache and log are in the data folder (%LOCALAPPDATA%/lolrec)")
     ok("open-viewer" in desk, "the first start opens the viewer")
-    ok("pip" not in log_text().lower() and not (RUN / "cache" / "packages.ok").exists(), "nothing is installed (no pip)")
+    ok("pip" not in log_text().lower() and not (DATA_RUN / "cache" / "packages.ok").exists(), "nothing is installed (no pip)")
 
     ok(not (tmp / "_MEIstale1").exists() and not (tmp / "_MEIstale1_gone").exists(), "it removes leftovers of an earlier lolrec.exe from Temp")
     ok((tmp / "_MEIother2").exists(), "... but not folders of other programs")
@@ -199,7 +204,8 @@ try:
     # ---- it stayed in its folder and left nothing running
     ok("Traceback" not in log_text(), "no errors in the log")
     left = {p.name for p in RUN.iterdir()}
-    ok(left <= {"lolrec.exe", "config.json", "games", "cache", "logs", "tmp"}, f"it only wrote its own folders: {sorted(left)}")
+    ok(left <= {"lolrec.exe", "games", "appdata", "tmp"}, f"next to the exe it only wrote the games: {sorted(left)}")
+    ok({p.name for p in DATA_RUN.iterdir()} <= {"config.json", "cache", "logs"}, "its data folder holds only config.json, cache and logs")
     print(f"PACKAGE TEST OK (took {time.time() - T0:.0f}s)")
 finally:
     stop_all()

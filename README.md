@@ -14,8 +14,7 @@ make clips and change settings.
 
 **2. lolrec** - unzip this folder anywhere, then double-click **Start lolrec.bat**. The first time, it installs the Python
 packages lolrec needs (including a private copy of ffmpeg, which does the recording and makes clips - you don't need to
-install anything else); you see the progress in its window, which closes by itself when lolrec is running. It also adds
-**lolrec** to the Start menu, and opens lolrec's window.
+install anything else); you see the progress in its window, which closes by itself when lolrec is running. It then opens lolrec's window.
 
 There is nothing to set up: no recording program, no passwords. You never need to edit `config.json` by hand.
 
@@ -24,10 +23,11 @@ in Settings if you don't want that).
 
 ### The portable version: one file, no Python
 `py build.py` makes **`dist/lolrec.exe`** - a single file (about 19 MB) that has Python, every package, ffmpeg and the
-viewer inside, so it runs on any Windows 10/11 PC with nothing installed. Put it in a folder of its own and double-click it:
-its `config.json`, `games` folder, `cache` and `logs` are created next to it (a folder you can copy or delete as a whole).
-The first start adds the Start-menu entry and starts with Windows like above. It never installs anything and does not
-restart itself when files change; to update, close lolrec (tray menu: *Quit lolrec*), replace `lolrec.exe` and start it.
+viewer inside, so it runs on any Windows 10/11 PC with nothing installed. Put it in any folder and double-click it. Like every
+other lolrec it keeps its settings, cache and log in `%LOCALAPPDATA%\lolrec` (see *Files*) and your games in your Videos
+folder, in `lolrec` (change that in Settings > Storage). It starts with Windows like above, but adds nothing to the Start menu
+(that is for a later installer). It never installs anything and does not restart itself when files change; to update, close
+lolrec (tray menu: *Quit lolrec*), replace `lolrec.exe` and start it.
 (While running it unpacks about 30 MB into your Temp folder, and removes that when it ends. Some antivirus programs distrust
 single-file programs made this way: if yours blocks it, allow it. Without the slim ffmpeg - see `tools/ffmpeg-build` - the
 exe is 53 MB.)
@@ -35,7 +35,7 @@ exe is 53 MB.)
 ### Updating from an older version
 Unzip over the old folder - you can leave lolrec running. It notices its files changed and restarts itself to use them (never
 during a game: it waits until the game is saved), and if the new version needs other Python packages it installs them first.
-Your `games` folder and `config.json` are not in the zip, so they are kept. Old games still work (the viewer detects their
+Your games, settings and cache are not in the zip (they are in your games folder and in `%LOCALAPPDATA%\lolrec`), so they are kept. Old games still work (the viewer detects their
 video frame rate the first time you open them). (Updating from a version that still had `recorder.bat`/`viewer.bat`: close
 those windows and double-click **Start lolrec.bat** once.)
 
@@ -58,7 +58,7 @@ recorded**; hover it to see what lolrec is doing.
 - **Right-click** for the menu: *Open lolrec*, what it is doing right now, *Start with Windows*, *Open log*, *Quit lolrec*.
   Quitting during a game asks first, and saves the game as far as it was recorded.
 
-The **lolrec** entry in the Start menu (and **Start lolrec.bat**) starts lolrec if it isn't running, or just opens its window
+**Start lolrec.bat** (or `lolrec.exe`) starts lolrec if it isn't running, or just opens its window
 if it is - there is only ever one lolrec running. Closing the window does not stop lolrec: it keeps recording from the tray.
 
 **lolrec's window** is Microsoft Edge (or Chrome, if there is no Edge) showing lolrec's page as an app: no tabs, no address bar,
@@ -85,7 +85,7 @@ translates them with a list in `lolrec/names.py`. A mode not on the list yet sho
 Every game mode is recorded; there is no mode filter.
 The bottom-left shows how much space the library uses and, if you set a limit, how much of it is used.
 
-Champion icons come from Riot's public Data Dragon and are downloaded once into the `cache` folder (by the viewer, not your
+Champion icons come from Riot's public Data Dragon and are downloaded once into the `cache` folder in lolrec's data folder (by the viewer, not your
 browser). Offline, or for an unknown champion, a tile with the champion's first letters is shown instead. Monsters and turrets
 get a small symbol, and their names are readable (`SRU_Red.8.1` shows as *Red Brambleback*, `sru_dragon_fire` as *Infernal Drake*).
 
@@ -149,11 +149,13 @@ Deleting a game never deletes clips you made from it.
 
 ## Files
 
-`games/<date>_<champion>/` contains `video.mp4` and `game.json` (roster, every raw game event, the derived markers).
-`config.json` holds the settings; most are in the viewer's Settings, the rest (multikill window, sync adjustment,
+lolrec's own files are in `%LOCALAPPDATA%\lolrec` (paste that into Explorer's address bar; the usual place for a program's
+settings on Windows). Your games are where you chose in Settings > Storage (first start: `Videos\lolrec`).
+`<games folder>/<date>_<champion>/` contains `video.mp4` and `game.json` (roster, every raw game event, the derived markers).
+`config.json` (in the data folder) holds the settings; most are in the viewer's Settings, the rest (multikill window, sync adjustment,
 polling) are documented in `lolrec/config.py`.
-`logs/lolrec.log` is lolrec's log (what the recorder did, errors); the tray menu's *Open log* opens it. When it gets big, the
-previous one is kept as `lolrec.old.log`. `cache/` holds champion icons and small files lolrec keeps for itself (safe to delete
+`logs/lolrec.log` (in the data folder) is lolrec's log (what the recorder did, errors); the tray menu's *Open log* opens it. When it gets big, the
+previous one is kept as `lolrec.old.log`. `cache/` (also there) holds champion icons and small files lolrec keeps for itself (safe to delete
 while lolrec is not running).
 
 **If something goes wrong:** lolrec restarts itself if it crashes (and shows a message if it keeps crashing). The log says
@@ -181,7 +183,9 @@ Run `py reanalyze.py` to apply it to every game you already recorded. The viewer
 - If markers are consistently early/late in the video, nudge `sync_adjust_seconds` in `config.json`.
 - While a game is being recorded, its video is in `games/.recording` (picture and sound separately, so one failing never loses the
   other); when the game is over they are joined into `video.mp4` without re-encoding, which takes a few seconds. If lolrec or
-  the PC dies mid-game the unfinished recording is removed the next time lolrec starts.
+  the PC dies mid-game, the next start moves the unfinished recording to `games/unfinished` (`video.mkv` plays in VLC). If
+  the two cannot be joined, the raw files are kept in the game's folder. If the picture stops during a game, lolrec starts it
+  again; the video stands still for that moment.
 - Recording the League window needs a graphics driver and Windows 10 (1903 or newer) that support Windows' own window capture -
   every normal PC does. A minimised game window cannot be filmed (Windows draws nothing for it).
 - The viewer only answers requests addressed to localhost and requires a special header for anything that changes data, so a
@@ -198,7 +202,7 @@ recording for a few seconds after the game closed.
 ## Developing (with Claude Code)
 Code changes need no restarting by hand: the running lolrec restarts itself a few seconds after its Python files change (once
 no game is being recorded), and `web/` files are served fresh, so press F5 in the viewer to see them. For working on just one
-part there are still `py viewer.py` (the viewer alone, on the port in config.json - quit lolrec first) and
+part there are still `py viewer.py` (the viewer alone, on the port in config.json - quit lolrec first; it uses the same data folder) and
 `py recorder.py --no-video` (the recorder alone, in a console, without video).
 
 `py build.py` builds the portable `lolrec.exe` (it installs PyInstaller from `requirements-build.txt` the first time; options:

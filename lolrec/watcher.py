@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import proc, status
 from .capture import Capture
-from .config import ROOT, load_config
+from .config import DATA, load_config
 from .liveclient import LiveClient
 from .session import Session
 from .storage import prune, upgrade_games
@@ -23,6 +23,21 @@ CLIENT_CHECK = 5.0
 
 class Stopped(Exception):
     """lolrec is quitting (or restarting): leave the loop, saving whatever is being recorded."""
+
+
+def keep_unfinished(library: Path) -> None:
+    """Recordings that were never saved (lolrec was killed, a power cut): move them to <library>/unfinished."""
+    for d in (library / ".recording").glob("*"):
+        try:
+            if any(f.is_file() and f.stat().st_size > 0 for f in d.iterdir()):
+                dest = library / "unfinished" / d.name
+                dest.parent.mkdir(exist_ok=True)
+                d.rename(dest)
+                log(f"A recording that was never saved is in {dest}.")
+            else:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
 
 
 class Watcher:
@@ -109,7 +124,7 @@ class Watcher:
         cap = None
         if self.record_video:
             cap = Capture(cfg, Path(cfg["library_dir"]) / ".recording" / time.strftime("%Y%m%d-%H%M%S"),
-                          encoder_file=ROOT / "cache" / "encoder.txt")
+                          encoder_file=DATA / "cache" / "encoder.txt")
             cap.start()
             log("Recording started" + (" (loading screen)." if via_process else "."))
             status.clear_warning()
@@ -131,9 +146,9 @@ class Watcher:
             if stats is None:   # still on the loading screen: nothing worth keeping
                 self._discard(cap, "lolrec was closed before the game started")
             raise
-        except BaseException:   # a bug: never leave ffmpeg filming in the background
+        except BaseException:   # a bug: never leave ffmpeg filming in the background (but delete nothing)
             if cap is not None:
-                cap.discard()
+                cap.abort()
             raise
 
     # ------------------------------------------------------------ main loop
@@ -149,7 +164,7 @@ class Watcher:
             pass
         if proc.psutil is None:
             log("Note: 'psutil' is not installed, so recording starts about 1 second into the game.")
-        shutil.rmtree(Path(cfg["library_dir"]) / ".recording", ignore_errors=True)   # left over from a crash
+        keep_unfinished(Path(cfg["library_dir"]))
         log("Waiting for a League game to start...")
         try:
             while True:

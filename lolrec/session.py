@@ -223,8 +223,11 @@ class Session:
             else:
                 why = cap.problem or "the recording could not be found."
                 log(f"WARNING: no video - {why}")
+                kept = cap.keep(self.folder)     # whatever was recorded stays, in the game's folder
+                if kept:
+                    log(f"The raw recording is in {self.folder} ({', '.join(kept)}).")
+                    why += " The raw recording is in the game's folder."
                 status.warn(f"No video for the last game: {why}")
-                cap.discard()
         self.game["video"] = video
         self.game["markers"] = run_all({**self.game, "players": self.players, "me": self.me,
                                         "events": self.events}, cfg)

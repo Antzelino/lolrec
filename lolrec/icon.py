@@ -1,7 +1,7 @@
 """lolrec's icon, drawn in code (no image files to ship): a dark tile with a gold ring - a "record" button in the
 viewer's colours. While a game is being recorded the dot in the middle turns red.
 
-Used for the tray icon, the Start-menu shortcut and the browser tab (favicon). Standard library only."""
+Used for the tray icon, the exe's icon (build.py) and the browser tab (favicon). Standard library only."""
 from __future__ import annotations
 
 import math
@@ -97,7 +97,7 @@ def favicon() -> bytes:
 
 
 def write_ico(path) -> None:
-    """Save the icon as a .ico file (for the Start-menu shortcut), if it is not there yet."""
+    """Save the icon as a .ico file (for the exe's icon, see build.py), if it is not there yet."""
     from pathlib import Path
     path = Path(path)
     data = ico()

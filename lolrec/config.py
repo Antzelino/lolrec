@@ -1,4 +1,4 @@
-"""Configuration: defaults + config.json in the project folder (created on first run)."""
+"""Configuration: defaults + config.json in lolrec's data folder (created on first run)."""
 from __future__ import annotations
 
 import copy
@@ -8,17 +8,30 @@ import sys
 from pathlib import Path
 
 FROZEN = bool(getattr(sys, "frozen", False))   # the packaged lolrec.exe (see build.py), not "py app.pyw"
-# The folder holding config.json, games/, cache/ and logs/: next to lolrec.exe when packaged (portable).
+# The program's own folder: next to lolrec.exe when packaged, the project folder in a checkout.
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
 # Read-only files that ship inside the package (web/, ffmpeg.exe); in a normal checkout they are in ROOT.
 BUNDLE = Path(getattr(sys, "_MEIPASS", ROOT))
-CONFIG_PATH = ROOT / "config.json"
+
+
+def _data_dir() -> Path:
+    """Where lolrec keeps what it creates while it runs: config.json, cache/ (champion icons, locks, the app window's
+    profile) and logs/. The standard place on Windows for that: the lolrec folder in %LOCALAPPDATA% (Local, not Roaming: it holds paths
+    and caches that belong to this PC). The environment variable LOLREC_DATA picks another folder (the tests use it)."""
+    custom = os.environ.get("LOLREC_DATA")
+    if custom:
+        return Path(custom)
+    return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "lolrec"
+
+
+DATA = _data_dir()
+CONFIG_PATH = DATA / "config.json"
 
 CONFIG_VERSION = 4   # bump when a default changes in a way that existing config files must pick up
 
 DEFAULTS = {
-    # Where recordings + game data are stored (relative paths are relative to the project folder).
-    "library_dir": "games",
+    # Where recordings + game data are stored (relative paths are relative to lolrec's data folder).
+    "library_dir": str(Path.home() / "Videos" / "lolrec"),
     # Where finished clips go. Empty = a "clips" folder inside library_dir.
     "clips_dir": "",
     # Automatic clean-up after every recorded game. 0 = no limit. Oldest games go first, never the newest.
@@ -50,7 +63,7 @@ DEFAULTS = {
     # When you click a marker, start playback this many seconds before it.
     "seek_lead_seconds": 3,
     # Where champion icons come from (Riot's public Data Dragon). They are downloaded once and cached
-    # in the "cache" folder next to the program; the viewer shows initials if they cannot be fetched.
+    # in the "cache" folder in lolrec's data folder; the viewer shows initials if they cannot be fetched.
     "ddragon_url": "https://ddragon.leagueoflegends.com",
     # Default clip padding around a marker (seconds before / after).
     "clip_before_seconds": 4,
@@ -80,7 +93,7 @@ def _read_raw() -> dict:
 
 def _resolve(p: str) -> Path:
     path = Path(os.path.expanduser(p))
-    return path if path.is_absolute() else ROOT / path
+    return path if path.is_absolute() else DATA / path
 
 
 def _migrate() -> None:
@@ -106,6 +119,7 @@ def _migrate() -> None:
 def load_config() -> dict:
     """Read config.json fresh (cheap), so both programs notice changes made in the viewer's settings."""
     if not CONFIG_PATH.exists():
+        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
         CONFIG_PATH.write_text(json.dumps({**DEFAULTS, "config_version": CONFIG_VERSION}, indent=2), encoding="utf-8")
     _migrate()
     cfg = _merge(DEFAULTS, _read_raw())
@@ -118,6 +132,7 @@ def load_config() -> dict:
 def update_config(updates: dict) -> dict:
     """Merge `updates` into config.json (keeping everything else) and return the new full config."""
     raw = _merge(_read_raw(), updates)
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     tmp = CONFIG_PATH.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, CONFIG_PATH)

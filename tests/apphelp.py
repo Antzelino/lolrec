@@ -1,4 +1,4 @@
-"""Running the whole lolrec app (launcher + recorder + viewer, as "Start lolrec.bat" / the Start menu does) in a test
+"""Running the whole lolrec app (launcher + recorder + viewer, as "Start lolrec.bat" does) in a test
 slot. There is no tray icon under the tests, and every desktop action (opening the browser, notifications, the Windows
 start-up list) is only written to the slot's desktop log (see common.py)."""
 import json
@@ -55,7 +55,7 @@ ENV = {**os.environ, "LOLREC_TEST_DESKTOP_LOG": str(DESKTOP_LOG), "LOLREC_TEST_N
 
 
 def start(*args) -> subprocess.Popen:
-    """py app.pyw <args> in the app copy (what the Start-menu entry / Windows start-up run, but with a console Python)."""
+    """py app.pyw <args> in the app copy (what a double-click / Windows start-up run, but with a console Python)."""
     return subprocess.Popen([sys.executable, "app.pyw", *args], cwd=PROJ, env=ENV,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 

@@ -9,14 +9,20 @@ obviously-best answer, implement it; if not, do the simplest thing and say so. T
 every point is answered (fixed, or explained why not).
 
 ## Layout
+- **Where things live**: code in `C:\Users\j-one\lolrec` (development; the exe's folder when packaged = `config.ROOT`); everything lolrec
+  creates while running is in the **data folder** `config.DATA` = `%LOCALAPPDATA%\lolrec` (`config.json`, `cache/`, `logs/`), the
+  standard Windows place; env `LOLREC_DATA` moves it (the tests set it to their throw-away copy). The same data folder serves
+  the dev app and the exe (one copy only, one lock). The games/clips folders are wherever Settings says (the owner: `X:\lolrec\games`);
+  the default for a new user is `Videos\lolrec`; relative paths in config.json are relative to the data folder. No Start-menu entry
+  is made on purpose (that is for the installer, later); the start-up (Run key) entry is.
 - **Running it**: `Start lolrec.bat` -> `app.pyw` -> `lolrec/launcher.py` (stdlib only): one copy only (lock file in `cache/`),
   installs requirements.txt when it changed (stamp `cache/packages.ok`), then supervises the app process `lolrec/app.py`
   (recorder thread + viewer server + tray in one process). The app restarts itself (exit code 75) ~3 s after any
   `lolrec/*.py` / `app.pyw` / `requirements.txt` change, **only while idle** (no game, no clip export); a change to
   `launcher.py`/`app.pyw` makes the launcher replace itself (76). Crashes are restarted with back-off. Log: `logs/lolrec.log`.
   So after editing code there is nothing to restart by hand; `web/` is served fresh (F5).
-- `lolrec/tray.py` (ctypes Shell_NotifyIcon, no packages), `lolrec/icon.py` (icon drawn in code: tray, shortcut, favicon),
-  `lolrec/winsys.py` (Run key `HKCU\...\Run\lolrec`, Start-menu .lnk, message boxes, lolrec's own window = Edge/Chrome `--app` with a profile in `cache/window`),
+- `lolrec/tray.py` (ctypes Shell_NotifyIcon, no packages), `lolrec/icon.py` (icon drawn in code: tray, exe icon, favicon),
+  `lolrec/winsys.py` (Run key `HKCU\...\Run\lolrec`, message boxes, lolrec's own window = Edge/Chrome `--app` with a profile in `cache/window` of the data folder),
   `lolrec/status.py` (recorder state -> tray + `/api/status` + the viewer's bottom-left line + notifications).
 - `lolrec/capture.py` - the built-in recorder (replaced OBS). Video: ffmpeg `gfxcapture` (Windows Graphics Capture) of the League
   window (found by process name with ctypes) -> hardware H.264 (NVENC -> AMF -> QSV -> libx264; the one that worked is
@@ -24,7 +30,11 @@ every point is answered (fixed, or explained why not).
   ctypes/COM, no package; the target is the owner of the filmed window) -> a second
   ffmpeg -> `audio.mka`, padded with silence by the clock (Windows sends nothing while it is silent). No fallback to the speakers: if it
   fails, `Capture.audio_problem` says why, the game is saved without sound and the viewer shows a warning. On stop both are joined into
-  `video.mp4` with `-c copy` (audio shifted by `audio_t0 - rec_start`). `rec_start` (monotonic time of video second 0) comes from
+  `video.mp4` with `-c copy` (audio shifted by `audio_t0 - rec_start`). Every ffmpeg/PowerShell the app starts needs its own
+  `stdin` (`DEVNULL`/`PIPE`): under the launcher lolrec's stdin is a pipe it is reading, and an ffmpeg that inherits it
+  freezes (games stuck at "Saving..."). If the video ffmpeg ends while the game is on, a new part (`video.1.mkv`) is started
+  and the parts are joined with the concat demuxer. Recordings are never deleted on failure (game folder, or
+  `<library>/unfinished`). `rec_start` (monotonic time of video second 0) comes from
   ffmpeg's `-progress` reports. Files live in `<library>/.recording/<stamp>/` meanwhile. ffmpeg runs below-normal priority and
   inside a Windows job object, so it dies with lolrec. Facts learnt the hard way: `scale_d3d11` fails on this PC (so scaling is
   done by gfxcapture's own `width/height`); NVENC from BGRA converts with BT.601 *limited* range but ffmpeg tags the stream as RGB,
@@ -39,7 +49,7 @@ every point is answered (fixed, or explained why not).
   first; the newest game and clips are never deleted), delete, usage.
 - `lolrec/clips.py`, `ffmpegutil.py` - frame-accurate clip export (ffmpeg bundled via imageio-ffmpeg), size-target two-pass encode.
 - `lolrec/icons.py` - champion icons from Riot Data Dragon, cached in `cache/` by the server (the browser never contacts Riot).
-- `lolrec/config.py` - defaults + migration (`CONFIG_VERSION`). `config.json` is the user's file: never commit or overwrite it.
+- `lolrec/config.py` - defaults + migration (`CONFIG_VERSION`). `config.json` (in the data folder) is the user's file: never commit or overwrite it.
 - `lolrec/server.py` + `web/` (`index.html`, `style.css`, `app.js`, vanilla JS, no build step) - the viewer on
   http://127.0.0.1:8765 (`viewer.py` runs it alone, for development/tests).
   Security: Host must be localhost, mutating requests need header `X-LolRec: 1` and a matching Origin, paths go through
@@ -49,13 +59,12 @@ every point is answered (fixed, or explained why not).
   `build.sh` and rebuild (symptom: "no such filter/decoder"). Env `LOLREC_FFMPEG=<exe>` makes the app and the tests use a particular
   ffmpeg. The measuring tests (signalstats) use the complete imageio one.
 - `build.py` - builds the portable one-file `dist/lolrec.exe` (PyInstaller `--onefile --noconsole`; Python, packages, `web/`,
-  `ffmpeg.exe` and a `lolrec.marker` inside; `requirements-build.txt`). Packaged, `config.FROZEN` is true: `ROOT` (config.json,
-  games/, cache/, logs/) is the exe's folder, `BUNDLE` (= `sys._MEIPASS`) holds `web/` and `ffmpeg.exe`; no pip step; nothing watches
+  `ffmpeg.exe` and a `lolrec.marker` inside; `requirements-build.txt`). Packaged, `config.FROZEN` is true: `ROOT` is the exe's folder (nothing is written there), `BUNDLE` (= `sys._MEIPASS`) holds `web/` and `ffmpeg.exe`; no pip step; nothing watches
   files. The launcher's child is `lolrec.exe --run-app` (dev: `app.pyw --run-app`; `winsys.launch_command` builds every such command:
-  start-up entry, Start-menu shortcut, child). Detached copies are started with `PYINSTALLER_RESET_ENVIRONMENT=1` (else they would
+  start-up entry, child). Detached copies are started with `PYINSTALLER_RESET_ENVIRONMENT=1` (else they would
   share the unpack folder of a parent that exits). A killed exe leaves a `_MEI*` folder (~120 MB) in Temp; the launcher removes the
   leftovers that contain `lolrec.marker` and are not in use. Never run a built exe on the real desktop from tests/scratch without
-  the `LOLREC_TEST_*` variables (it would register itself in Windows start-up and the Start menu). Also: Windows calls the null device
+  the `LOLREC_TEST_*` variables (it would register itself in Windows start-up and use the real data folder). Also: Windows calls the null device
   a console, so start the exe with a pipe (not DEVNULL) to test the double-click path.
 - `PLAN-native-app.md` - what is done and what is left on the way to an app that just works (tray app, own capture, own window are done; an installer is the main open item). `README.md` - user-facing docs: **update it with every
   user-visible change**.
@@ -101,7 +110,7 @@ from `common.py`, never a fixed port or path. Do not run two copies at once (vie
 run_all refuses to start if one is busy). A test script run by hand (`py tests/test_x.py`) uses slot 0: `tests/.work/proj`, port 8799.
 The owner's real lolrec may be running (port 8765) while you test; it restarts itself when you edit files - that is fine.
 Never start the real app from a test copy or a worktree without the test variables below (it would point the Windows
-start-up entry and the Start-menu shortcut at that copy): `common.py` sets `LOLREC_TEST_DESKTOP_LOG` (desktop actions ->
+start-up entry at that copy, and its config/cache/log would land in the real `%LOCALAPPDATA%\lolrec`): `common.py` sets `LOLREC_DATA` (= the slot's throw-away copy), `LOLREC_TEST_DESKTOP_LOG` (desktop actions ->
 a log file, no tray) and `LOLREC_TEST_NO_PROC` (never look at the real League processes) and `LOLREC_TEST_CAPTURE=fake` (the recorder films a generated
 picture, never this PC's screen) for everything tests start. Two suites open a small real window for a few seconds on purpose:
 `capture` (films a Tk test window with the real encoder and checks the video clock with a white flash; also plays two very quiet
@@ -121,4 +130,4 @@ tray icon/menu/notifications, the real Start-menu entry and start-up entry, how 
 - Python 3, minimal dependencies (requests, flask, psutil, imageio-ffmpeg). `.bat` files use CRLF.
 - Keep `web/app.js` dependency-free; check syntax with `node --check web/app.js` after editing.
 - Don't add features the owner did not ask for; ask or note ideas at the end of a reply instead.
-- Release: zip the `lolrec` folder without `config.json`, `games/`, `cache/`, `logs/`, `tests/.work/`, `__pycache__`, `.git`.
+- Release: zip the `lolrec` folder without `tests/.work/`, `__pycache__`, `.git`.

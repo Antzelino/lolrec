@@ -34,6 +34,7 @@ for d in (WORK, SHOTS):
 # running programs (League may be open while the tests run), and Explorer / clipboard / browser / notifications /
 # the Windows start-up list are only written to the desktop log; the recorder never films this PC's screen (see below). Set here so it also holds when a test
 # script is run by hand; child processes inherit it.
+os.environ["LOLREC_DATA"] = str(PROJ)               # config.json, cache/ and logs/ of everything started here live in the test copy, never in the real %LOCALAPPDATA%
 os.environ.setdefault("LOLREC_TEST_NO_PROC", "1")
 os.environ.setdefault("LOLREC_TEST_CAPTURE", "fake")    # the recorder films a generated picture, not a League window
 os.environ.setdefault("LOLREC_TEST_DESKTOP_LOG", str(DESKTOP_LOG))
@@ -81,6 +82,8 @@ def fresh_project():
     if PROJ.exists():
         shutil.rmtree(PROJ, ignore_errors=True)
     shutil.copytree(ROOT, PROJ, ignore=_IGNORE)
+    # a test config from the start: with the plain defaults a test would put games in the real Videos folder
+    (PROJ / "config.json").write_text(json.dumps(test_config(PROJ, PORT)))
     sys.path.insert(0, str(PROJ))
 
 

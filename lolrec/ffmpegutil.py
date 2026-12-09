@@ -42,8 +42,9 @@ def probe(path) -> dict:
     ff = find_ffmpeg()
     if not ff:
         return {}
-    r = subprocess.run([ff, "-hide_banner", "-i", str(path)], capture_output=True, text=True,
-                       errors="replace", creationflags=_NOWIN)
+    # stdin here and below: see Capture._mux - an ffmpeg that inherits lolrec's standard input can freeze
+    r = subprocess.run([ff, "-hide_banner", "-nostdin", "-i", str(path)], stdin=subprocess.DEVNULL, capture_output=True,
+                       text=True, errors="replace", creationflags=_NOWIN, timeout=60)
     text = r.stderr or ""
     out = {}
     m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", text)
@@ -65,7 +66,7 @@ def run_ffmpeg(args, total_seconds=None, on_progress=None) -> None:
     if not ff:
         raise RuntimeError("ffmpeg was not found - restart lolrec (Quit in its tray menu, then start it again): it installs a copy automatically.")
     cmd = [ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-progress", "pipe:1", "-nostats", *args]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          errors="replace", creationflags=_NOWIN)
     tail = []
     for line in p.stdout:

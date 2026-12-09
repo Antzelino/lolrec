@@ -1,4 +1,4 @@
-"""Windows integration: start with Windows, the Start-menu entry, message boxes, opening the viewer.
+"""Windows integration: start with Windows, message boxes, opening the viewer.
 
 Standard library only (the launcher uses it before the packages are installed). Under the test runner every action is
 only written to the test desktop log (see util.test_desktop), so tests never change the owner's PC."""
@@ -10,7 +10,7 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from .config import FROZEN, ROOT
+from .config import DATA, FROZEN, ROOT
 from .util import log, test_desktop
 
 WINDOWS = sys.platform.startswith("win")
@@ -44,7 +44,7 @@ def _quote(args) -> str:
 
 def launch_command(*args) -> list:
     """The command that starts lolrec itself (with these arguments): lolrec.exe when packaged, else
-    pythonw app.pyw. Used for the start-up entry, the Start-menu shortcut and the launcher's child processes."""
+    pythonw app.pyw. Used for the start-up entry and the launcher's child processes."""
     if FROZEN:
         return [sys.executable, *args]
     return [gui_python(), str(ENTRY), *args]
@@ -77,44 +77,6 @@ def sync_autostart(enabled: bool) -> None:
         log(f"Could not change the Windows start-up list: {e}")
 
 
-# ------------------------------------------------------------------ Start menu
-
-def start_menu_shortcut() -> Path | None:
-    appdata = os.environ.get("APPDATA")
-    return Path(appdata) / r"Microsoft\Windows\Start Menu\Programs" / "lolrec.lnk" if appdata else None
-
-
-def make_start_menu_shortcut() -> bool:
-    """A "lolrec" entry in the Start menu (search "lolrec"; it can be pinned). It starts lolrec, or opens the viewer
-    if lolrec is already running."""
-    from .icon import write_ico
-    lnk = start_menu_shortcut()
-    if lnk is None:
-        return False
-    ico = ROOT / "cache" / "lolrec.ico"
-    target = launch_command()
-    if test_desktop("shortcut", f"{lnk} -> {_quote(target)}"):
-        return True
-    if not WINDOWS:
-        return False
-    try:
-        write_ico(ico)
-    except OSError:
-        pass
-    # WScript.Shell is the simplest way to write a .lnk file; the values travel in environment variables (no quoting)
-    script = ("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:L_LNK); $s.TargetPath = $env:L_EXE; "
-              "$s.Arguments = $env:L_ARGS; $s.WorkingDirectory = $env:L_DIR; $s.IconLocation = $env:L_ICO; "
-              "$s.Description = 'lolrec - records your League games'; $s.Save()")
-    env = dict(os.environ, L_LNK=str(lnk), L_EXE=target[0], L_ARGS=_quote(target[1:]), L_DIR=str(ROOT),
-               L_ICO=f"{sys.executable if FROZEN else ico},0")
-    try:
-        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], env=env,
-                           capture_output=True, text=True, timeout=30, creationflags=_NOWIN)
-        return r.returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-
-
 # ------------------------------------------------------------------ messages
 
 def message_box(text: str, title: str = "lolrec", flags: int = 0x40) -> int:
@@ -141,7 +103,7 @@ def open_file(path) -> None:
 
 # ------------------------------------------------------------------ the viewer: lolrec's own window
 
-WINDOW_PROFILE = ROOT / "cache" / "window"   # the app window's own settings (size, position); separate from your browsing
+WINDOW_PROFILE = DATA / "cache" / "window"   # the app window's own settings (size, position); separate from your browsing
 
 
 def _find_app_browser() -> Path | None:

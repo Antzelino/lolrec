@@ -191,8 +191,8 @@ def _encoder_args(enc: str, cfg: dict):
 _COLOR_TAGS = ["-vf", "setparams=colorspace=smpte170m:color_primaries=bt709:color_trc=iec61966-2-1:range=tv"]
 
 
-def _video_command(ff, win, enc, cfg, out: Path):
-    hwnd, w, h = win
+def _video_command(ff, win, enc, cfg, out: Path, size):
+    hwnd = win[0]
     fps = int(cfg.get("video_fps") or 60)
     args, tail = _encoder_args(enc, cfg)
     if FAKE:
@@ -202,7 +202,7 @@ def _video_command(ff, win, enc, cfg, out: Path):
         args = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", str(fps * 2)]
     else:
         realtime = []
-        ow, oh = video_size(w, h, cfg)
+        ow, oh = size
         src = (f"gfxcapture=hwnd={hwnd}:max_framerate={fps}:resize_mode=scale_aspect:width={ow}:height={oh}{tail}")
     return [ff, "-hide_banner", "-loglevel", "warning", "-y", "-progress", "pipe:1", "-nostats", "-stats_period", "0.25",
             *realtime, "-f", "lavfi", "-i", src, "-fps_mode", "cfr", "-r", str(fps), *args, *_COLOR_TAGS, "-f", "matroska", str(out)]
@@ -238,7 +238,8 @@ class Capture:
         self.audio_problem = None      # why there is no sound (the picture is recorded anyway)
         self._stop = threading.Event()
         self._vthread = self._athread = None
-        self._vproc = None
+        self._vproc = self._aproc = None
+        self.parts = []               # [file, clock time of its first picture]; more than one if the picture had to be restarted
         self._first_frame = threading.Event()
         self._rec_start = None
         self._audio_t0 = None
@@ -279,20 +280,47 @@ class Capture:
     def stop(self):
         """End the recording and join video + sound. Returns the finished file, or None (see .problem)."""
         self._end()
-        v_ok = self.video_file.exists() and self.video_file.stat().st_size > 0 and self._rec_start is not None
-        if not v_ok:
+        if not self._video_parts():
             self.problem = self.problem or "the game window could not be recorded."
             return None
         a_ok = self._audio_ok and self.audio_file.exists() and self.audio_file.stat().st_size > 0
+        t = time.monotonic()
+        log("Saving: joining the picture and the sound...")
         try:
             self._mux(a_ok)
         except Exception as e:
             log(f"WARNING: could not finish the video ({e})")
             self.problem = "the video could not be finished."
             return None
-        for f in (self.video_file, self.audio_file):
-            f.unlink(missing_ok=True)
+        log(f"Saving: joined in {time.monotonic() - t:.1f} s.")
+        for f in [*(p[0] for p in self.parts), self.audio_file, self.dir / "parts.txt"]:
+            try:
+                f.unlink(missing_ok=True)
+            except OSError:
+                pass
         return self.final_file
+
+    def abort(self) -> None:
+        """Stop filming but delete nothing."""
+        self._end()
+
+    def keep(self, folder) -> list:
+        """The video could not be finished: move the raw picture and sound into `folder` and return their names. Nothing is
+        kept if there is no picture at all."""
+        self._end()
+        kept = []
+        parts = self._video_parts()
+        if parts:
+            for f in [*(p[0] for p in parts), self.audio_file]:
+                if f.exists() and f.stat().st_size > 0:
+                    try:
+                        shutil.move(str(f), str(Path(folder) / f.name))
+                    except OSError as e:
+                        log(f"WARNING: could not move {f} ({e}); it stays there.")
+                        return kept
+                    kept.append(f.name)
+        shutil.rmtree(self.dir, ignore_errors=True)
+        return kept
 
     def discard(self) -> None:
         self._end()
@@ -300,28 +328,55 @@ class Capture:
 
     # ---- internals
 
+    def _video_parts(self) -> list:
+        return [p for p in self.parts if p[0].exists() and p[0].stat().st_size > 0]
+
     def _end(self) -> None:
         self._stop.set()
-        p = self._vproc
+        self._ask_to_finish(self._vproc)
+        for thread, name in ((self._vthread, "_vproc"), (self._athread, "_aproc")):
+            if thread is None:
+                continue
+            thread.join(20)
+            p = getattr(self, name)
+            if thread.is_alive() and p is not None and p.poll() is None:
+                log("WARNING: ffmpeg did not stop when asked; closing it.")
+                p.kill()
+                thread.join(10)
+
+    @staticmethod
+    def _ask_to_finish(p) -> None:
         if p is not None and p.poll() is None:
             try:
                 p.stdin.write("q")
                 p.stdin.flush()
             except (OSError, ValueError):
                 pass
-        for t in (self._vthread, self._athread):
-            if t is not None:
-                t.join(30)
 
     def _mux(self, with_audio: bool) -> None:
         ff = find_ffmpeg()
-        cmd = [ff, "-hide_banner", "-loglevel", "error", "-y", "-i", str(self.video_file)]
+        cmd = [ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-y"]
+        parts = self._video_parts()
+        if len(parts) == 1:
+            cmd += ["-i", str(parts[0][0])]
+        else:      # each part starts at its own moment: "duration" is where the next one begins, so the timing stays right
+            lines = ["ffconcat version 1.0"]
+            for i, (f, start) in enumerate(parts):
+                lines.append(f"file '{f.name}'")
+                if i + 1 < len(parts):
+                    lines.append(f"duration {parts[i + 1][1] - start:.3f}")
+            listing = self.dir / "parts.txt"
+            listing.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            cmd += ["-f", "concat", "-safe", "0", "-i", str(listing)]
         if with_audio:
             d = self._audio_t0 - self._rec_start      # when the sound began, in video time (negative = before the video)
             cmd += (["-itsoffset", f"{d:.3f}"] if d >= 0 else ["-ss", f"{-d:.3f}"]) + ["-i", str(self.audio_file)]
         cmd += ["-map", "0:v", *(["-map", "1:a"] if with_audio else []), "-c", "copy",
                 "-movflags", "+faststart", str(self.final_file)]
-        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace", creationflags=_NOWIN)
+        # stdin: never lolrec's own. Under the launcher that is a pipe lolrec is reading from, and an ffmpeg that has it
+        # freezes for good. The time limit is far above what even a very long game needs.
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+                           creationflags=_NOWIN, timeout=900)
         if r.returncode != 0 or not self.final_file.exists():
             raise CaptureError((r.stderr or "ffmpeg failed").strip().splitlines()[-1])
 
@@ -333,17 +388,23 @@ class Capture:
         deadline = time.monotonic() + float(cfg.get("loading_timeout_seconds", 900))
         order = _encoder_order(self.encoder_file) if self.encoder_file else list(ENCODERS)
         failures = 0
-        while not self._stop.is_set() and time.monotonic() < deadline:
+        short = 0
+        size = None          # the picture size of the first part; later parts must have the same
+        while not self._stop.is_set() and (self.parts or time.monotonic() < deadline):
             win = self.find()
             if win is None:
                 self._stop.wait(0.5)
                 continue
+            size = size or video_size(win[1], win[2], cfg)
+            got = False
             for enc in order:
                 if self._stop.is_set():
                     return
                 if FAKE and enc != order[0]:
                     break
-                got, why = self._run_video(ff, win, enc)
+                out = self.dir / f"video.{len(self.parts)}.mkv" if self.parts else self.video_file
+                started = time.monotonic()
+                got, why = self._run_video(ff, win, enc, out, size)
                 if got:
                     if self.encoder_file and not FAKE:
                         try:
@@ -351,28 +412,43 @@ class Capture:
                             self.encoder_file.write_text(enc, encoding="utf-8")
                         except OSError:
                             pass
-                    return    # the picture ran; whenever it ends (game closed / stop) so does the recording
+                    break
                 if "No such filter" in why:
                     self.problem = ("this ffmpeg is too old to record a window (restart lolrec to get a newer one).")
                     log(f"WARNING: no video - {why}")
                     return
                 log(f"Video encoder {enc} did not start ({why}); trying the next one...")
+            if got:
+                if self._stop.is_set():
+                    return
+                # nobody asked it to stop: the game is closing, or Windows ended the capture in the middle of the game
+                short = short + 1 if time.monotonic() - started < 5 else 0
+                log(f"The picture stopped ({why}); starting it again if the game is still there.")
+                if short >= 5:
+                    log("WARNING: the picture keeps stopping; giving up on it for this game.")
+                    return
+                order, failures = [enc], 0
+                self._stop.wait(1.0)
+                continue
             failures += 1
-            if failures >= 3:
+            if failures >= 3 and not self.parts:
                 self.problem = "none of the video encoders could record the game window."
                 return
-            self._stop.wait(1.0)
+            self._stop.wait(5.0 if self.parts else 1.0)
         if not self._first_frame.is_set() and not self._stop.is_set():
             self.problem = "the game window never appeared."
 
-    def _run_video(self, ff, win, enc):
-        """Run ffmpeg once. Returns (True, "") if it produced pictures, else (False, why it could not)."""
-        cmd = _video_command(ff, win, enc, self.cfg, self.video_file)
-        self.video_file.unlink(missing_ok=True)
+    def _run_video(self, ff, win, enc, out: Path, size):
+        """Run ffmpeg once. Returns (it produced pictures, why it ended)."""
+        cmd = _video_command(ff, win, enc, self.cfg, out, size)
+        out.unlink(missing_ok=True)
         p = _spawn(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
         self._vproc = p
+        if self._stop.is_set():       # stop() came while it was starting
+            self._ask_to_finish(p)
         err = []
-        threading.Thread(target=lambda: [err.append(ln.strip()) for ln in p.stderr], daemon=True).start()
+        reader = threading.Thread(target=lambda: [err.append(ln.strip()) for ln in p.stderr], daemon=True)
+        reader.start()
         got = False
         out_time = None
         frames = 0
@@ -388,18 +464,20 @@ class Capture:
                 est = time.monotonic() - out_time
                 if best is None or est < best:
                     best = est
-                    self._rec_start = best
+                    if got:
+                        part[1] = best
+                    if not self.parts or self.parts[0][0] == out:     # video second 0 = the first part's
+                        self._rec_start = best
                 if not got:
                     got = True
+                    part = [out, best]
+                    self.parts.append(part)
                     self._first_frame.set()
                     log(f"Recording the game window ({enc}).")
         p.wait()
-        if not got:
-            why = " | ".join(err[-3:]) if err else f"ffmpeg exited with code {p.returncode}"
-            return False, re.sub(r"\s+", " ", why)[:300]
-        if p.returncode not in (0, None) and not self._stop.is_set():
-            log(f"The video recording ended early ({err[-1] if err else 'code ' + str(p.returncode)}).")
-        return True, ""
+        reader.join(2)
+        why = " | ".join(err[-3:]) if err else f"ffmpeg exited with code {p.returncode}"
+        return got, re.sub(r"\s+", " ", why)[:300]
 
     # ---- sound
 
@@ -442,7 +520,7 @@ class Capture:
         ff = find_ffmpeg()
         cmd = [ff, "-hide_banner", "-loglevel", "error", "-y", "-f", "s16le", "-ar", str(rate), "-ac", str(ch),
                "-i", "pipe:0", "-ac", "2", "-c:a", "aac", "-b:a", "160k", "-f", "matroska", str(self.audio_file)]
-        proc = _spawn(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = self._aproc = _spawn(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         t0 = time.monotonic()
         self._audio_t0 = t0
         bpf = 2 * ch                  # bytes per sample frame

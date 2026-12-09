@@ -5,9 +5,9 @@
                                  tools/ffmpeg-build, else the big one of the imageio-ffmpeg package)
 
 Needs only what lolrec needs (requirements.txt) plus PyInstaller (requirements-build.txt, installed here when missing).
-The exe runs on any Windows 10/11 PC with nothing else installed. It keeps its data (config.json, games/, cache/, logs/)
-in the folder it is in, so put it in a folder of its own. Nothing is ever installed or written elsewhere, except what
-lolrec does by design: the start-up entry and the Start-menu entry.
+The exe runs on any Windows 10/11 PC with nothing else installed and can be kept in any folder. Its settings, cache and log
+are in the lolrec folder in %LOCALAPPDATA% (the same as for a normal checkout), the games in the Videos folder unless you
+pick another one. Nothing else is installed or written, except what lolrec does by design: the start-up entry.
 """
 from __future__ import annotations
 

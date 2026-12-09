@@ -18,12 +18,12 @@ mkdir -p obj && cd obj
   --enable-d3d11va --enable-ffnvcodec --enable-nvenc --enable-amf --enable-libvpl \
   --enable-protocol=file,pipe \
   --enable-indev=lavfi \
-  --enable-demuxer=lavfi,matroska,mov,pcm_s16le \
+  --enable-demuxer=concat,lavfi,matroska,mov,pcm_s16le \
   --enable-muxer=matroska,mp4,null,image2,mjpeg \
   --enable-decoder=h264,aac,pcm_s16le,mjpeg,wrapped_avframe,rawvideo \
   --enable-encoder=libx264,h264_nvenc,h264_amf,h264_qsv,aac,mjpeg,wrapped_avframe,rawvideo,pcm_s16le \
   --enable-parser=h264,aac,mjpeg \
-  --enable-bsf=aac_adtstoasc,extract_extradata,null \
+  --enable-bsf=h264_mp4toannexb,aac_adtstoasc,extract_extradata,null \
   --enable-filter=gfxcapture,testsrc2,setparams,scale,format,hwdownload,hwupload,hwmap,fps,null,anull,aresample,aformat,buffer,buffersink,abuffer,abuffersink,trim,atrim,setpts,asetpts,anullsrc \
   --extra-ldflags="-static" --extra-libs="-lstdc++ -lole32 -lcfgmgr32 -luuid -ladvapi32" --extra-cflags="-O2" || { tail -40 ffbuild/config.log; exit 1; }
 make -j"$(nproc)"

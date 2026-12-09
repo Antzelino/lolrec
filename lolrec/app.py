@@ -1,7 +1,7 @@
 """The lolrec app: the recorder, the viewer's web server and the tray icon, together in one background process.
 
-Started (and restarted when needed) by lolrec/launcher.py - you start lolrec with "Start lolrec.bat", the Start-menu
-entry, or automatically when you sign in to Windows. This process:
+Started (and restarted when needed) by lolrec/launcher.py - you start lolrec with "Start lolrec.bat", lolrec.exe,
+or automatically when you sign in to Windows. This process:
 - records games (lolrec/watcher.py) and serves the viewer (lolrec/server.py) at the same time;
 - shows the tray icon (lolrec/tray.py): what the recorder is doing, notifications, Open / Quit;
 - notices when its own code or requirements.txt changes (an update unzipped over it, or an edit) and restarts to use

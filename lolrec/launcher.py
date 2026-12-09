@@ -3,7 +3,7 @@
 How lolrec is started (all three run app.pyw, which calls main() below):
     Start lolrec.bat        py app.pyw              a console: checks/installs the Python packages (you see the
                                                      progress), starts lolrec in the background, then closes itself
-    Start-menu "lolrec"     pythonw app.pyw         starts lolrec in the background and opens the viewer
+    (double-click app.pyw)  pythonw app.pyw         starts lolrec in the background and opens the viewer
     signing in to Windows   pythonw app.pyw --autostart
 The packaged build (build.py) is the same thing in one file: lolrec.exe, lolrec.exe --autostart; there it carries its
 own Python and packages (nothing is installed) and does not restart itself when files change.
@@ -28,14 +28,14 @@ import time
 import urllib.request
 from pathlib import Path
 
-from .config import FROZEN, ROOT
+from .config import DATA, FROZEN, ROOT
 
-CACHE = ROOT / "cache"
+CACHE = DATA / "cache"
 LOCK = CACHE / "lolrec.lock"              # held by the supervisor: "lolrec is running"
 CHILD_LOCK = CACHE / "lolrec-app.lock"    # held by the app process (a new one waits until an old one has exited)
 STAMP = CACHE / "packages.ok"             # which requirements.txt the installed packages were last checked against
 WELCOMED = CACHE / "welcomed"
-LOG_DIR = ROOT / "logs"
+LOG_DIR = DATA / "logs"
 LOG_FILE = LOG_DIR / "lolrec.log"
 LOG_MAX = 2_000_000
 ENTRY = ROOT / "app.pyw"
@@ -319,7 +319,7 @@ def supervise(open_viewer: bool, welcome: bool = False, handover: bool = False) 
 # ------------------------------------------------------------------ Start lolrec.bat
 
 def console_start() -> int:
-    from .winsys import launch_command, make_start_menu_shortcut
+    from .winsys import launch_command
     print("lolrec - records your League of Legends games\n")
     if is_running():
         print("lolrec is already running - opening your games...")
@@ -342,8 +342,6 @@ def console_start() -> int:
     if welcome:
         CACHE.mkdir(parents=True, exist_ok=True)
         WELCOMED.write_text("")
-    if make_start_menu_shortcut():
-        print('Added "lolrec" to the Start menu.')
     print("\nlolrec is running. It records every League game by itself and starts with Windows.")
     print("Its icon is in the taskbar corner (bottom right): click it to see your games, right-click for options.")
     time.sleep(2)
@@ -361,12 +359,9 @@ def main(argv) -> int:
             return supervise(open_viewer=False)
         if sys.stdout is not None and sys.stdout.isatty():
             return console_start()
-        # The Start-menu entry (pythonw, no console), or a double-click on lolrec.exe. The first time: say hello and
-        # add the Start-menu entry.
+        # A double-click on lolrec.exe or app.pyw (no console). The first time: say hello.
         welcome = not WELCOMED.exists()
         if welcome:
-            from .winsys import make_start_menu_shortcut
-            make_start_menu_shortcut()
             CACHE.mkdir(parents=True, exist_ok=True)
             WELCOMED.write_text("")
         return supervise(open_viewer=True, welcome=welcome)

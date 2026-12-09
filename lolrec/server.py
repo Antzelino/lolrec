@@ -16,7 +16,7 @@ from werkzeug.utils import safe_join
 
 from lolrec import clips as clipmod
 from lolrec import icon, icons, status, winsys
-from lolrec.config import BUNDLE, ROOT, load_config, update_config
+from lolrec.config import BUNDLE, DATA, load_config, update_config
 from lolrec.ffmpegutil import find_ffmpeg, probe
 from lolrec.storage import (delete_game, iter_games, library_path, plan_prune, prune, safe_game_dir,
                             summarize, upgrade_games, usage)
@@ -271,7 +271,7 @@ def api_clip_copy(cid):
 def _check_writable_dir(path_str, what):
     p = Path(path_str).expanduser()
     if not p.is_absolute():
-        p = ROOT / p
+        p = DATA / p
     try:
         p.mkdir(parents=True, exist_ok=True)
         probe_file = p / ".lolrec-write-test"

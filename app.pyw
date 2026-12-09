@@ -1,4 +1,4 @@
-"""Starts lolrec. Double-click "Start lolrec.bat" (or use the "lolrec" entry in the Start menu) - see lolrec/launcher.py."""
+"""Starts lolrec. Double-click "Start lolrec.bat" - see lolrec/launcher.py."""
 import sys
 
 from lolrec.launcher import main
