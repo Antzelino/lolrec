@@ -1,6 +1,6 @@
 # lolrec
 
-A local replacement for the parts of replays.lol you actually use: it records every League game with OBS, logs the
+A local League of Legends game recorder and replay viewer: it records every League game with OBS, logs the
 game's events, and gives you a viewer with a draggable, zoomable timeline, filters (your kills, multikills, pentakills...),
 an events list, and clip export for sharing.
 

@@ -1,6 +1,7 @@
 # lolrec - notes for Claude Code
 
-lolrec is a **local replacement for replays.lol**, for one person's own League of Legends games (only ARAM Mayhem), on **Windows 10**.
+lolrec is a **local League of Legends game recorder and replay viewer** for Windows. It is developed and tested on the owner's
+**Windows 10** PC (who mostly plays ARAM Mayhem); it may be shared with other players later, so keep it general.
 It records every game with OBS, logs events from League's Live Client Data API, and serves a local web viewer.
 The owner is not a programmer: explain outcomes in plain words, keep replies short, and when a UX question has a standard,
 obviously-best answer, implement it; if not, do the simplest thing and say so. They give feedback in rounds and like it when
