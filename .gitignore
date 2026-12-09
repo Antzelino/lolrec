@@ -1,0 +1,6 @@
+config.json
+games/
+cache/
+__pycache__/
+tests/.work/
+*.zip

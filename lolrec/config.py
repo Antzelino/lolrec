@@ -1,0 +1,116 @@
+"""Configuration: defaults + config.json in the project folder (created on first run)."""
+from __future__ import annotations
+
+import copy
+import json
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CONFIG_PATH = ROOT / "config.json"
+
+CONFIG_VERSION = 2   # bump when a default changes in a way that existing config files must pick up
+
+DEFAULTS = {
+    # Where recordings + game data are stored (relative paths are relative to the project folder).
+    "library_dir": "games",
+    # Where finished clips go. Empty = a "clips" folder inside library_dir.
+    "clips_dir": "",
+    # Automatic clean-up after every recorded game. 0 = no limit. Oldest games go first, never the newest.
+    # The viewer's Settings lets you pick one of the two; if you set both here, whichever is hit first wins.
+    "max_games": 0,
+    "max_total_gb": 0,
+    # League's local Live Client Data API.
+    "live_client_url": "https://127.0.0.1:2999",
+    # OBS WebSocket (OBS 28+: Tools -> WebSocket Server Settings).
+    "obs": {"host": "localhost", "port": 4455, "password": ""},
+    "poll_interval": 1.0,
+    # Start recording as soon as the League game process appears (loading screen), so the video
+    # contains game second 0. Needs the 'psutil' package; without it recording starts when the
+    # game's API comes up (about game second 1).
+    "start_on_loading_screen": True,
+    # Give up if a game process is running but the game never starts (seconds).
+    "loading_timeout_seconds": 900,
+    # Keep recording this long after the game reports it ended (victory/defeat screen).
+    "post_game_max_seconds": 180,   # after the game ends, keep recording until you leave the end screen (but never longer than this)
+    # Stop if the game API has been unreachable this long (game closed/crashed).
+    "lost_grace_seconds": 20,
+    # Only record these game modes. Empty = record everything.
+    "record_modes": [],
+    # Extra names that count as "you" (normally detected automatically).
+    "my_names": [],
+    # Kills by one champion closer together than this many seconds form a multikill.
+    "multikill_window": 10.0,
+    # Nudge video/event sync (seconds). Positive = markers land later in the video.
+    "sync_adjust_seconds": 0.0,
+    # If OBS records .mkv, convert to .mp4 afterwards so browsers can play it.
+    "remux_mkv_to_mp4": True,
+    # When you click a marker, start playback this many seconds before it.
+    "seek_lead_seconds": 3,
+    # Where champion icons come from (Riot's public Data Dragon). They are downloaded once and cached
+    # in the "cache" folder next to the program; the viewer shows initials if they cannot be fetched.
+    "ddragon_url": "https://ddragon.leagueoflegends.com",
+    # Default clip padding around a marker (seconds before / after).
+    "clip_before_seconds": 8,
+    "clip_after_seconds": 4,
+    "viewer": {"host": "127.0.0.1", "port": 8765, "open_browser": True},
+}
+
+
+def _merge(base: dict, over: dict) -> dict:
+    out = copy.deepcopy(base)
+    for k, v in over.items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def _read_raw() -> dict:
+    if not CONFIG_PATH.exists():
+        return {}
+    try:
+        return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"config.json is not valid JSON: {e}\n(Tip: use / instead of \\ in paths.)")
+
+
+def _resolve(p: str) -> Path:
+    path = Path(os.path.expanduser(p))
+    return path if path.is_absolute() else ROOT / path
+
+
+def _migrate() -> None:
+    """One-time changes to an existing config.json (config.json from v1 spelled out every default)."""
+    raw = _read_raw()
+    if not raw or raw.get("config_version", 1) >= CONFIG_VERSION:
+        return
+    if raw.get("seek_lead_seconds") == 5:   # the old default; the new one is 3
+        raw["seek_lead_seconds"] = 3
+    raw.pop("keep", None)
+    raw["config_version"] = CONFIG_VERSION
+    tmp = CONFIG_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, CONFIG_PATH)
+
+
+def load_config() -> dict:
+    """Read config.json fresh (cheap), so both programs notice changes made in the viewer's settings."""
+    if not CONFIG_PATH.exists():
+        CONFIG_PATH.write_text(json.dumps({**DEFAULTS, "config_version": CONFIG_VERSION}, indent=2), encoding="utf-8")
+    _migrate()
+    cfg = _merge(DEFAULTS, _read_raw())
+    lib = _resolve(cfg["library_dir"])
+    cfg["library_dir"] = str(lib)
+    cfg["clips_dir"] = str(_resolve(cfg["clips_dir"])) if cfg.get("clips_dir") else str(lib / "clips")
+    return cfg
+
+
+def update_config(updates: dict) -> dict:
+    """Merge `updates` into config.json (keeping everything else) and return the new full config."""
+    raw = _merge(_read_raw(), updates)
+    tmp = CONFIG_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, CONFIG_PATH)
+    return load_config()

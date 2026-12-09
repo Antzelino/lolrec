@@ -1,0 +1,2 @@
+# only needed to run the tests in tests/  (then: python -m playwright install chromium)
+playwright

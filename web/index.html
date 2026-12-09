@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoL Recorder</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<aside id="side">
+  <nav id="tabs">
+    <button data-tab="games" class="on">History</button>
+    <button data-tab="clips">Clips</button>
+  </nav>
+
+  <section id="p-games" class="panel"><div id="glist" class="list"></div></section>
+
+  <section id="p-clips" class="panel" hidden><div id="clist" class="list"></div></section>
+
+  <footer id="sidefoot">
+    <div id="storage">
+      <div id="storageText" class="sub"></div>
+      <div id="storageMeter" class="meter" hidden><i></i></div>
+    </div>
+    <button id="btnSettings" class="btn">Settings</button>
+  </footer>
+</aside>
+<div id="sideSplit" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to resize (double-click to reset)"></div>
+
+<main id="main">
+  <header id="gameHead">
+    <span id="titleIcon"></span>
+    <div class="grow">
+      <h1 id="title">No games yet</h1>
+      <div id="meta" class="sub">Play a game with the recorder running; it shows up here when it ends.</div>
+    </div>
+    <div id="gameActions" hidden>
+      <button id="btnFolder" class="btn">Show in folder</button>
+      <button id="btnDelete" class="btn danger">Delete</button>
+    </div>
+  </header>
+
+  <div id="stage">
+    <video id="video" preload="metadata" disablepictureinpicture></video>
+    <div id="novideo" hidden></div>
+  </div>
+
+  <div id="transport">
+    <button id="btnPlay" class="btn sm" title="Play / pause (Space)">Play</button>
+    <button id="btnMute" class="btn sm" title="Mute (M)">Mute</button>
+    <input id="vol" type="range" min="0" max="1" step="0.01" title="Volume (only for this viewer; exported clips are not affected)">
+    <span id="clock" class="mono"></span>
+  </div>
+
+  <div id="filters" class="bar">
+    <span class="lbl">Show</span>
+    <span id="chips" class="bar"></span>
+    <span class="vsep"></span>
+    <button id="tgOthers" class="tog" style="--c:#8a8a92"></button>
+  </div>
+
+  <div id="tlwrap">
+    <div id="tl">
+      <div id="tlin">
+        <div id="ruler"></div>
+        <div id="lanes"></div>
+        <div id="clipband" hidden><i class="hnd a"></i><i class="hnd b"></i></div>
+        <div id="hoverline" hidden></div>
+        <div id="playhead"></div>
+        <div id="tip" hidden></div>
+      </div>
+    </div>
+    <div id="overview"><div id="ovlayer"></div><div id="ovclip" hidden></div><div id="ovwin"></div><div id="ovplay"></div></div>
+    <div class="tlfoot">
+      <span class="grow"></span>
+      <button id="zout" class="btn sm" title="Zoom out">&minus;</button>
+      <button id="zin" class="btn sm" title="Zoom in">+</button>
+      <button id="zfit" class="btn sm" title="Show the whole game">Fit</button>
+    </div>
+  </div>
+
+  <section id="clipPanel" hidden>
+    <div class="cp-row">
+      <b>New clip</b>
+      <label>Start <input id="cpA" class="mono" size="9"></label>
+      <label>End <input id="cpB" class="mono" size="9"></label>
+      <span id="cpLen" class="mono sub"></span>
+      <span class="grow"></span>
+      <button id="cpPreview" class="btn sm">Preview</button>
+      <button id="cpClose" class="btn sm" title="Close this panel without making a clip">Close</button>
+    </div>
+    <div class="cp-row">
+      <label>Name <input id="cpName" placeholder="optional" size="22"></label>
+      <label>Quality
+        <select id="cpQuality">
+          <option value="balanced">Balanced</option>
+          <option value="best">Best (large file)</option>
+          <option value="size:8">Fit under 8 MB</option>
+          <option value="size:10">Fit under 10 MB</option>
+          <option value="size:25">Fit under 25 MB</option>
+          <option value="size:50">Fit under 50 MB</option>
+          <option value="size:100">Fit under 100 MB</option>
+          <option value="custom">Fit under custom size...</option>
+        </select>
+      </label>
+      <label id="cpCustomWrap" hidden><input id="cpCustom" type="number" min="1" step="1" value="15" style="width:70px"> MB</label>
+      <span class="grow"></span>
+      <button id="cpCreate" class="btn primary">Create clip</button>
+    </div>
+    <div id="cpStatus" class="cp-status" hidden>
+      <div id="cpBar"><i id="cpFill"></i></div>
+      <span id="cpMsg"></span>
+    </div>
+  </section>
+
+  <div class="hint" id="help">
+    Click or drag on the timeline to scrub. Mouse wheel zooms, Shift+wheel pans. <b>N</b>/<b>P</b> next/previous marker (also start/end),
+    <b>,</b> <b>.</b> step one frame, <b>C</b> clips the highlighted event, <b>I</b>/<b>O</b> set clip start/end, arrows skip 5 s, Space plays, <b>F</b> fullscreen.
+  </div>
+
+  <div id="evSplit" role="separator" aria-orientation="horizontal" tabindex="0" title="Drag to resize the events list (double-click to reset)"></div>
+  <div class="sectionhead"><span>Events</span> <span id="mcount" class="sub"></span></div>
+  <div id="evwrap">
+    <div id="mlist2"></div>
+    <button id="btnFollow" class="btn" hidden title="Scroll the list along with the video again">Follow video</button>
+  </div>
+</main>
+
+<dialog id="dlgClip">
+  <div class="dlg-head"><b id="dcTitle"></b><span class="grow"></span><button class="btn sm" id="dcClose">Close</button></div>
+  <video id="dcVideo" controls></video>
+  <div class="sub" id="dcMeta"></div>
+  <div class="dlg-foot">
+    <button class="btn" id="dcFolder">Show in folder</button>
+    <button class="btn" id="dcCopy">Copy file</button>
+    <span class="grow"></span>
+    <button class="btn danger" id="dcDelete">Delete clip</button>
+  </div>
+</dialog>
+
+<dialog id="dlgSettings">
+  <div class="dlg-head"><b>Settings</b><span class="grow"></span><button class="btn sm" id="stClose">Close</button></div>
+  <div class="st-grid">
+    <h3>Storage</h3>
+    <label>Games folder <input id="stLib" class="wide"></label>
+    <div class="sub" id="stLibNote"></div>
+    <label>Clips folder <input id="stClips" class="wide"></label>
+
+    <fieldset id="stLimit">
+      <legend>Automatic clean-up</legend>
+      <label class="chk"><input type="radio" name="limit" value="none"> Keep everything (I delete games myself)</label>
+      <label class="chk"><input type="radio" name="limit" value="games"> Keep the latest <input id="stMaxGames" type="number" min="1" step="1"> games</label>
+      <label class="chk"><input type="radio" name="limit" value="gb"> Use at most <input id="stMaxGb" type="number" min="1" step="1"> GB of disk space</label>
+      <div id="stUsage" class="usage"><div id="stUsageText"></div><div class="meter" id="stUsageMeter" hidden><i></i></div></div>
+      <div class="sub">When the limit is passed, the oldest games are deleted after your next recording. The newest game and your clips are never deleted.</div>
+    </fieldset>
+    <div id="stPlan" class="notice" hidden></div>
+
+    <h3>Recording</h3>
+    <label class="chk"><input type="checkbox" id="stLoading"> Start recording on the loading screen (so the video includes game second 0)</label>
+    <div class="sub" id="stPsutil"></div>
+    <label>Only record these game modes <input id="stModes" class="wide" placeholder="empty = all, e.g. ARAM"></label>
+
+    <h3>OBS connection</h3>
+    <div class="st-two">
+      <label>Host <input id="stObsHost"></label>
+      <label>Port <input id="stObsPort" type="number"></label>
+    </div>
+    <label>Password <input id="stObsPass" type="password" class="wide" autocomplete="off"></label>
+    <div><button class="btn sm" id="stObsTest">Test connection</button> <span id="stObsResult" class="sub"></span></div>
+
+    <h3>Viewer</h3>
+    <label>When I click an event, jump to <input id="stLead" type="number" min="0" step="1"> seconds before it</label>
+    <div class="st-two">
+      <label>Clip starts <input id="stBefore" type="number" min="0" step="1"> s before an event</label>
+      <label>and ends <input id="stAfter" type="number" min="0" step="1"> s after</label>
+    </div>
+    <div class="sub" id="stFfmpeg"></div>
+  </div>
+  <div class="dlg-foot">
+    <span id="stMsg" class="sub"></span>
+    <span class="grow"></span>
+    <button class="btn primary" id="stSave" disabled>Save</button>
+  </div>
+</dialog>
+
+<div id="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
