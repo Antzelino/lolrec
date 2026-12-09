@@ -1,12 +1,9 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, WORK, PROJ, SHOTS, BASE, ffmpeg, fresh_project
-FFMPEG = ffmpeg()
+from common import PROJ, fresh_project
 import http.server, json, threading, time
-if not PROJ.exists():
-    fresh_project()
-sys.path.insert(0, str(PROJ))
+fresh_project()
 import lolrec.watcher as W, lolrec.proc as proc
 from lolrec.config import load_config
 from lolrec.liveclient import LiveClient
@@ -19,17 +16,17 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(404); self.end_headers(); return
         body = {"gameMode": MODE["mode"], "gameTime": 5.0} if "gamestats" in self.path else {}
         d = json.dumps(body).encode(); self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(d)
-srv = http.server.ThreadingHTTPServer(("127.0.0.1", 29992), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 29994), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 made = []; starts = []
 class FakeObs:
     def __init__(self, **kw): pass
     def start(self): starts.append(1); return time.monotonic()
     def stop(self):
-        f = WORK / f"edge_{len(made)}.mkv"; f.write_bytes(b"x" * 1000); made.append(f); return str(f)
+        f = PROJ / f"edge_{len(made)}.mkv"; f.write_bytes(b"x" * 1000); made.append(f); return str(f)
     def close(self): pass
 W.ObsController = FakeObs
-cfg = load_config(); cfg["live_client_url"] = "http://127.0.0.1:29992"
+cfg = load_config(); cfg["live_client_url"] = "http://127.0.0.1:29994"
 lc = LiveClient(cfg["live_client_url"]); w = W.Watcher(use_obs=True)
 def ok(c, m): print(("PASS " if c else "FAIL ") + m); assert c, m
 

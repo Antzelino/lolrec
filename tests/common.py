@@ -1,20 +1,45 @@
-"""Shared paths for the test scripts. Everything the tests create lives in tests/.work (safe to delete)."""
+"""Shared paths for the test scripts. Everything the tests create lives in tests/.work (safe to delete).
+
+run_all.py runs several suites at the same time. Each one gets a "slot" (environment variable LOLREC_TEST_SLOT) with its
+own copy of the app (tests/.work/proj<slot>) and its own viewer port, so they cannot disturb each other. Slot 0 (no
+variable set) is tests/.work/proj on port 8799, for running one test script by hand."""
+import json
+import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent      # the lolrec folder
 WORK = Path(__file__).resolve().parent / ".work"
-PROJ = WORK / "proj"                                # a throw-away copy of the app with its own config.json and games/
-DESKTOP_LOG = WORK / "desktop.log"                  # what the viewer would have opened in Explorer / put on the clipboard
+SLOT = int(os.environ.get("LOLREC_TEST_SLOT") or 0)
+
+
+def proj_dir(slot: int) -> Path:
+    return WORK / ("proj" if slot == 0 else f"proj{slot}")
+
+
+def viewer_port(slot: int) -> int:
+    return 8799 if slot == 0 else 29900 + slot
+
+
+PROJ = proj_dir(SLOT)                               # a throw-away copy of the app with its own config.json and games/
+PORT = viewer_port(SLOT)
+BASE = f"http://127.0.0.1:{PORT}"
+DESKTOP_LOG = WORK / ("desktop.log" if SLOT == 0 else f"desktop{SLOT}.log")  # what the viewer would have opened in Explorer / put on the clipboard
 SHOTS = WORK / "shots"                              # screenshots the tests take (look at them!)
-BASE = "http://127.0.0.1:8799"
 for d in (WORK, SHOTS):
     d.mkdir(exist_ok=True)
 # A folder that can never be created, on any OS: its "parent" is a regular file. (Do not use /proc/...: on Windows that
 # just means C:\proc\..., which is writable and would litter the user's drive.)
-(WORK / "not-a-folder").write_text("x")
-UNWRITABLE = str(WORK / "not-a-folder" / "library")
+_nf = WORK / "not-a-folder"
+if not _nf.is_file():
+    try:
+        _nf.write_text("x")
+    except OSError:
+        pass   # another suite running at the same moment is writing it
+UNWRITABLE = str(_nf / "library")
+DDRAGON_PORT = 29992
 
 
 def ffmpeg() -> str:
@@ -26,9 +51,46 @@ def ffmpeg() -> str:
         return shutil.which("ffmpeg") or "ffmpeg"
 
 
+def fake_recording(name: str, args: list) -> Path:
+    """A test video made by ffmpeg (what fake OBS 'recorded'). Encoding one takes seconds, so it is made once and kept in
+    tests/.work/fakevideo; the file name includes a hash of the ffmpeg arguments, so changing them makes a new one."""
+    import hashlib
+    d = WORK / "fakevideo"; d.mkdir(exist_ok=True)
+    f = d / f"{name}-{hashlib.sha1(json.dumps(args).encode()).hexdigest()[:10]}.mkv"
+    if not f.exists():
+        tmp = f.with_suffix(f".{os.getpid()}.tmp.mkv")
+        subprocess.run([ffmpeg(), "-y", "-loglevel", "error", *args, str(tmp)], check=True)
+        os.replace(tmp, f)
+    return f
+
+
+_IGNORE = shutil.ignore_patterns("__pycache__", "games", "cache", "config.json", "tests", ".git", "*.zip")
+
+
 def fresh_project():
     """Copy the app (without user data or tests) to PROJ."""
     if PROJ.exists():
         shutil.rmtree(PROJ, ignore_errors=True)
-    shutil.copytree(ROOT, PROJ, ignore=shutil.ignore_patterns("__pycache__", "games", "cache", "config.json", "tests", ".git", "*.zip"))
+    shutil.copytree(ROOT, PROJ, ignore=_IGNORE)
     sys.path.insert(0, str(PROJ))
+
+
+def test_config(proj: Path, port: int) -> dict:
+    """config.json of a test project: its own games folder, mock League / Data Dragon, never the real OBS."""
+    return {
+        "library_dir": str(proj / "games"), "live_client_url": "http://127.0.0.1:29991",
+        "post_game_max_seconds": 2, "poll_interval": 0.5, "loading_timeout_seconds": 30,
+        "viewer": {"port": port, "open_browser": False}, "ddragon_url": f"http://127.0.0.1:{DDRAGON_PORT}",
+        # never the real OBS on this PC (localhost:4455): nothing listens on this port, so "Test OBS" must say Failed
+        "obs": {"host": "127.0.0.1", "port": 29989, "password": ""}}
+
+
+def project_from_library(slot: int, library: Path) -> Path:
+    """A fresh app copy for `slot` with a copy of the test library (games/ built once per run by make_library.py)."""
+    proj = proj_dir(slot)
+    if proj.exists():
+        shutil.rmtree(proj)
+    shutil.copytree(ROOT, proj, ignore=_IGNORE)
+    shutil.copytree(library, proj / "games")
+    (proj / "config.json").write_text(json.dumps(test_config(proj, viewer_port(slot))))
+    return proj

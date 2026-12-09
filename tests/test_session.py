@@ -10,8 +10,7 @@ from pathlib import Path
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, WORK, PROJ, SHOTS, BASE, ffmpeg, fresh_project
-FFMPEG = ffmpeg()
+from common import PROJ, fake_recording, fresh_project
 fresh_project()
 
 T0 = time.time() + 0.0  # game time 0 == server start
@@ -66,8 +65,7 @@ class H(http.server.BaseHTTPRequestHandler):
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 29990), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-# ---- fake OBS (records nothing; produces a real tiny mp4 so the viewer test can play it)
-import subprocess
+# ---- fake OBS (records nothing; hands over a real tiny video)
 import lolrec.session as S
 FAKE = {}
 class FakeObs:
@@ -76,12 +74,13 @@ class FakeObs:
         FAKE["rec_start"] = time.monotonic()
         FAKE["wall_start"] = time.time()
         return FAKE["rec_start"]
-    def record_dir(self): return str(WORK / "obsout")
+    def record_dir(self): return str(PROJ / "obsout")
     def stop(self):
-        out = WORK / "obsout"; out.mkdir(exist_ok=True)
+        src = fake_recording("session", ["-f", "lavfi", "-i", "testsrc=size=320x180:rate=10:duration=20",
+                             "-f", "lavfi", "-i", "sine=duration=20", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"])
+        out = PROJ / "obsout"; out.mkdir(exist_ok=True)
         f = out / "rec.mkv"
-        subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10:duration=20",
-                        "-f", "lavfi", "-i", "sine=duration=20", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(f)], check=True)
+        shutil.copyfile(src, f)
         return str(f)
     def close(self): pass
 S.ObsController = FakeObs

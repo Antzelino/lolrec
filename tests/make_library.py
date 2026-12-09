@@ -1,21 +1,11 @@
 """Build a test library by running the real Watcher against a mock League + fake OBS.
 Scenario: game process appears (loading screen) -> OBS starts -> API comes up 3 s later."""
-import http.server, json, shutil, subprocess, sys, threading, time
-from pathlib import Path
-
-import sys
+import http.server, json, shutil, sys, threading, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, WORK, PROJ, SHOTS, BASE, ffmpeg, fresh_project
-FFMPEG = ffmpeg()
+from common import PROJ, PORT, fake_recording, fresh_project, test_config
 fresh_project()
-(PROJ / "config.json").write_text(json.dumps({
-    "library_dir": str(PROJ / "games"), "live_client_url": "http://127.0.0.1:29991",
-    "post_game_max_seconds": 2, "poll_interval": 0.5, "loading_timeout_seconds": 30,
-    "viewer": {"port": 8799, "open_browser": False}, "ddragon_url": "http://127.0.0.1:29992",
-    # never the real OBS on this PC (localhost:4455): nothing listens on this port, so "Test OBS" must say Failed
-    "obs": {"host": "127.0.0.1", "port": 29989, "password": ""}}))
-sys.path.insert(0, str(PROJ))
+(PROJ / "config.json").write_text(json.dumps(test_config(PROJ, PORT)))
 
 API_DELAY = 3.0
 state = {"t0": None}
@@ -70,12 +60,13 @@ REC = {}
 class FakeObs:
     def __init__(self, **kw): pass
     def start(self): REC["t"] = time.time(); return time.monotonic()
-    def record_dir(self): return str(WORK / "obsout")
-    def stop(self):
-        out = WORK / "obsout"; out.mkdir(exist_ok=True); f = out / "rec.mkv"
-        subprocess.run([FFMPEG, "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=60:duration=45",
-                        "-f", "lavfi", "-i", "sine=frequency=440:duration=45", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-                        "-c:a", "aac", "-shortest", str(f)], check=True)
+    def record_dir(self): return str(PROJ / "obsout")
+    def stop(self):   # "OBS" hands over a 45 s 720p60 video (made once, then reused: see fake_recording)
+        src = fake_recording("library", ["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=60:duration=45",
+                             "-f", "lavfi", "-i", "sine=frequency=440:duration=45", "-c:v", "libx264", "-preset", "ultrafast",
+                             "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"])
+        out = PROJ / "obsout"; out.mkdir(exist_ok=True); f = out / "rec.mkv"
+        shutil.copyfile(src, f)
         return str(f)
     def close(self): pass
 W.ObsController = FakeObs

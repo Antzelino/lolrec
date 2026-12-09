@@ -1,41 +1,65 @@
 """Run the lolrec test suites.
 
-    py tests/run_all.py            # everything
-    py tests/run_all.py ui follow  # only these (names without 'test_')
-    py tests/run_all.py --list
+    py tests/run_all.py            # everything (about 20 s; 40 s right after a change to lolrec/)
+    py tests/run_all.py ui follow  # only these (names without 'test_'; see --list)
+    py tests/run_all.py -j 4       # at most 4 suites at once (default: one per CPU thread; -j 1 = one after another)
 
 Use `py`, the same Python that recorder.bat / viewer.bat start (on Windows `python` can be a different install).
-Each browser suite gets a brand-new copy of the app with a freshly generated library of fake games, a fake Riot
-"Data Dragon" server (champion icons) and its own viewer process, so suites cannot disturb each other.
 Needs:  py -m pip install -r requirements.txt -r requirements-dev.txt   and once:  py -m playwright install chromium
+
+How it is fast:
+- Suites run side by side. Each one gets its own "slot": a brand-new copy of the app in tests/.work/proj<N> with its own
+  copy of the fake game library and its own viewer process and port, so suites cannot disturb each other.
+- make_library records the fake game library the browser suites use, in real time (~20 s). A copy of the last good one
+  is kept in tests/.work/library: while the recorder code (lolrec/*.py) is unchanged, the browser suites start from that
+  copy at once, and make_library still runs alongside them as a test.
+- Fake OBS "recordings" are made by ffmpeg once and kept in tests/.work/fakevideo.
+Each suite's output is printed when it finishes (and kept in tests/.work/logs).
 Screenshots are written to tests/.work/shots - look at them after changing anything visual.
 """
+import hashlib
 import os
+import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import BASE, DESKTOP_LOG, PROJ, WORK  # noqa: E402
+from common import DDRAGON_PORT, ROOT, WORK, proj_dir, project_from_library, viewer_port  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 PY = sys.executable
-# name -> needs a running viewer on a fresh library?
+LOGS = WORK / "logs"
+LIB_CACHE = WORK / "library"    # a copy of the last good fake game library
+# name -> "browser" (needs a viewer on a fresh copy of the library) or "recorder" (drives the recorder, no viewer).
+# Listed longest first: that is also the start order.
 SUITES = {
-    "session": False,    # recorder against a fake game + fake OBS (also checks that recording stops when the game closes)
-    "edge": False,       # recorder edge cases: replays, game-mode filter, game never starts
-    "api": True,         # viewer HTTP API, security guards, retention, icons, names
-    "ui": True,          # the big browser test: timeline, clips, History, settings ...
-    "follow": True,      # live highlight of the current event
-    "layout": True,      # window fit, controls under the video, volume slider
-    "volume": True,      # volume controls under stress (M mid-drag, keyboard, reload, bad prefs) + mouse wheel
-    "resize": True,      # resizable panes
-    "leftcol": True,     # left column minimum width, filter order, 3-row events minimum
-    "clips2": True,      # delete clips from the list
+    "ui": "browser",         # the big browser test, part 1: timeline, seeking, dragging, zoom, shortcuts, frame steps
+    "session": "recorder",   # recorder against a fake game + fake OBS (also checks that recording stops when the game closes)
+    "ui2": "browser",        # the big browser test, part 2: History, event rows, player controls, deleting games, settings
+    "resize": "browser",     # resizable panes
+    "volume": "browser",     # volume controls under stress (M mid-drag, keyboard, reload, bad prefs) + mouse wheel
+    "follow": "browser",     # live highlight of the current event
+    "leftcol": "browser",    # left column minimum width, filter order, 3-row events minimum
+    "clips": "browser",      # clip export: range, quality, frame accuracy, size target, Clips tab
+    "layout": "browser",     # window fit, controls under the video, volume slider
+    "clips2": "browser",     # delete clips from the list
+    "edge": "recorder",      # recorder edge cases: replays, game-mode filter, game never starts
+    "api": "browser",        # viewer HTTP API, security guards, retention, icons, names
 }
+SLOTS = {name: i + 1 for i, name in enumerate(SUITES)}   # each suite's own app copy + viewer port
+LIB_SLOT = 99                                            # where make_library.py builds the library
+# children print champion names etc.; make them UTF-8 whatever Python/Windows locale runs them
+ENV = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+# every port the tests listen on or must find empty: viewers, mock League APIs (29990 session, 29991 library,
+# 29994 edge), mock Data Dragon, "no OBS here" (29989), "no API here" (29993)
+PORTS = (*[viewer_port(s) for s in SLOTS.values()], 29989, 29990, 29991, DDRAGON_PORT, 29993, 29994)
+_print_lock = threading.Lock()
 
 
 def wait_http(url, timeout=30):
@@ -45,71 +69,150 @@ def wait_http(url, timeout=30):
             urllib.request.urlopen(url, timeout=1).read()
             return True
         except Exception:
-            time.sleep(0.3)
+            time.sleep(0.1)
     return False
-
-
-# every port the tests listen on or must find empty (viewer, mock League APIs, mock Data Dragon, "no OBS here", "no API here")
-PORTS = (8799, 29989, 29990, 29991, 29992, 29993)
-# children print champion names etc.; make them UTF-8 whatever Python/Windows locale runs them
-ENV = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
 
 
 def busy_ports():
     """Ports something already answers on. On Windows a leftover server from an interrupted run can share a port with a
-    new one (SO_REUSEADDR), and the tests would then silently talk to the old one - so refuse to start instead."""
-    busy = []
-    for port in PORTS:
+    new one (SO_REUSEADDR), and the tests would then silently talk to the old one - so refuse to start instead.
+    (All checked at once: on Windows a refused connection takes a while.)"""
+    def answers(port):
         with socket.socket() as s:
             s.settimeout(0.3)
-            if s.connect_ex(("127.0.0.1", port)) == 0:
-                busy.append(port)
-    return busy
+            return s.connect_ex(("127.0.0.1", port)) == 0
+    with ThreadPoolExecutor(len(PORTS)) as ex:
+        return [p for p, busy in zip(PORTS, ex.map(answers, PORTS)) if busy]
 
 
-def run(cmd, **kw):
-    kw.setdefault("env", ENV)
-    return subprocess.run([PY, *cmd], cwd=HERE, **kw)
+def library_key():
+    """Fingerprint of what decides how the fake library comes out: the recorder code and the scripts that drive it."""
+    h = hashlib.sha1(sys.version.encode())
+    for f in sorted((ROOT / "lolrec").rglob("*.py")) + [ROOT / "requirements.txt", HERE / "common.py", HERE / "make_library.py"]:
+        h.update(f.relative_to(ROOT).as_posix().encode()); h.update(f.read_bytes())
+    return h.hexdigest()
+
+
+def run_script(script, slot, log):
+    """Run a test script in its slot; its output goes to `log`. Returns True if it passed."""
+    with open(log, "w", encoding="utf-8") as f:
+        return subprocess.run([PY, script], cwd=HERE, env={**ENV, "LOLREC_TEST_SLOT": str(slot)},
+                              stdout=f, stderr=subprocess.STDOUT).returncode == 0
+
+
+def report(name, status, secs, log):
+    with _print_lock:
+        print(f"\n===== {name}: {status} ({secs:.0f} s) =====", flush=True)
+        try:
+            print(log.read_text(encoding="utf-8", errors="replace").rstrip(), flush=True)
+        except OSError:
+            pass
+
+
+class Library:
+    """The fake game library the browser suites start from, recorded by make_library.py (which is also the recorder's
+    loading-screen test). A copy of the last good one is kept in tests/.work/library; while the recorder code is
+    unchanged, the browser suites start from that copy right away instead of waiting ~20 s for the new recording."""
+    def __init__(self):
+        self.key = library_key()
+        self.ready = threading.Event()
+        self.games = None   # folder the browser suites copy their games from; None = there is none
+        keyfile = LIB_CACHE / "key.txt"
+        if keyfile.is_file() and keyfile.read_text() == self.key and (LIB_CACHE / "games").is_dir():
+            self.games = LIB_CACHE / "games"; self.ready.set()
+
+    def build(self):
+        t0, log = time.time(), LOGS / "make_library.log"
+        ok = False
+        try:
+            ok = run_script("make_library.py", LIB_SLOT, log)
+            if ok and not self.ready.is_set():   # (if the suites already use the kept copy, leave it alone)
+                self.games = proj_dir(LIB_SLOT) / "games"
+                self.ready.set()
+                keyfile = LIB_CACHE / "key.txt"  # written last: a half-saved copy is never used
+                keyfile.unlink(missing_ok=True)
+                shutil.rmtree(LIB_CACHE, ignore_errors=True)
+                shutil.copytree(self.games, LIB_CACHE / "games")
+                keyfile.write_text(self.key)
+        finally:
+            self.ready.set()
+            report("make_library (records a fake game = the browser suites' library)", "ok" if ok else "FAILED", time.time() - t0, log)
+        return "make_library", ok, time.time() - t0
+
+
+def run_suite(name, library):
+    """One suite in its own slot. Browser suites wait for the library, then get a fresh app copy + viewer."""
+    slot, log = SLOTS[name], LOGS / f"{name}.log"
+    t0 = time.time()
+    ok, viewer = False, None
+    try:
+        if SUITES[name] == "browser":
+            library.ready.wait()
+            t0 = time.time()
+            if library.games is None:
+                log.write_text("not run: the test library could not be built (see make_library)\n", encoding="utf-8")
+                return name, ok, 0.0
+            proj = project_from_library(slot, library.games)
+            desktop_log = WORK / f"desktop{slot}.log"
+            desktop_log.unlink(missing_ok=True)   # "Show in folder" / "Copy file" are logged here, never really done
+            viewer = subprocess.Popen([PY, "viewer.py"], cwd=proj, stdout=open(WORK / f"viewer{slot}.log", "w", encoding="utf-8"),
+                                      stderr=subprocess.STDOUT, env={**ENV, "LOLREC_TEST_DESKTOP_LOG": str(desktop_log)})
+            if not wait_http(f"http://127.0.0.1:{viewer_port(slot)}/api/config"):
+                log.write_text(f"the viewer did not start - see tests/.work/viewer{slot}.log\n", encoding="utf-8")
+                return name, ok, time.time() - t0
+        ok = run_script(f"test_{name}.py", slot, log)
+        return name, ok, time.time() - t0
+    finally:
+        if viewer:
+            viewer.terminate()
+            try: viewer.wait(5)
+            except Exception: viewer.kill()
+        report(name, "ok" if ok else "FAILED", time.time() - t0, log)
 
 
 def main(argv):
     if "--list" in argv:
         print("\n".join(SUITES)); return 0
-    names = [a for a in argv if not a.startswith("-")] or list(SUITES)
-    bad = [n for n in names if n not in SUITES]
+    jobs = os.cpu_count() or 4
+    if "-j" in argv:
+        i = argv.index("-j"); jobs = int(argv[i + 1]); argv = argv[:i] + argv[i + 2:]
+    named = [a for a in argv if not a.startswith("-")]
+    bad = [n for n in named if n not in SUITES]
     if bad:
         print("unknown suite(s):", ", ".join(bad), "- try --list"); return 2
+    names = sorted(named or SUITES, key=list(SUITES).index)
     busy = busy_ports()
     if busy:
         print("These test ports are already in use:", ", ".join(map(str, busy)))
         print("Probably a test run is still going (or was interrupted). Close it - or end the stray python.exe in Task Manager -"
               " and try again.")
         return 2
-    print("Python:", sys.version.split()[0], "-", PY)
-    failed = []
-    for name in names:
-        print(f"\n===== {name} =====", flush=True)
-        procs = []
-        try:
-            if SUITES[name]:
-                if run(["make_library.py"], stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT).returncode != 0:
-                    print("could not build the test library"); failed.append(name); continue
-                procs.append(subprocess.Popen([PY, "mock_ddragon.py"], cwd=HERE, env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-                DESKTOP_LOG.unlink(missing_ok=True)   # "Show in folder" / "Copy file" are logged here, never really done
-                procs.append(subprocess.Popen([PY, "viewer.py"], cwd=PROJ, stdout=open(WORK / "viewer.log", "w", encoding="utf-8"), stderr=subprocess.STDOUT,
-                                              env={**ENV, "LOLREC_TEST_DESKTOP_LOG": str(DESKTOP_LOG)}))
-                if not wait_http(BASE + "/api/config"):
-                    print("the viewer did not start - see tests/.work/viewer.log"); failed.append(name); continue
-            r = run([f"test_{name}.py"])
-            out_bad = r.returncode != 0
-        finally:
-            for p in procs:
-                p.terminate()
-            for p in procs:
-                try: p.wait(5)
-                except Exception: p.kill()
-        if out_bad:
-            failed.append(name)
+    print("Python:", sys.version.split()[0], "-", PY, f"- up to {jobs} suites at once", flush=True)
+    LOGS.mkdir(parents=True, exist_ok=True)
+    t_start = time.time()
+
+    library, ddragon, results = Library(), None, []
+    browser = any(SUITES[n] == "browser" for n in names)
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, jobs) + 1) as ex:   # +1: the library build
+            # make_library runs in every full run (it is a test too); for a few named suites only when there is no library yet
+            lib_job = ex.submit(library.build) if (browser and not library.ready.is_set()) or not named else None
+            if browser:
+                ddragon = subprocess.Popen([PY, "mock_ddragon.py"], cwd=HERE, env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if not wait_http(f"http://127.0.0.1:{DDRAGON_PORT}/api/versions.json"):
+                    print("the mock Data Dragon server did not start"); return 1
+            results += ex.map(lambda n: run_suite(n, library), names)
+            if lib_job:
+                results.insert(0, lib_job.result())
+    finally:
+        if ddragon:
+            ddragon.terminate()
+            try: ddragon.wait(5)
+            except Exception: ddragon.kill()
+
+    failed = [n for n, ok, _ in results if not ok]
+    print("\nTimes: " + ", ".join(f"{n} {s:.0f}s" for n, _, s in sorted(results, key=lambda r: -r[2])))
+    print(f"Total: {time.time() - t_start:.0f} s")
     print("\n" + ("ALL SUITES PASSED" if not failed else "FAILED: " + ", ".join(failed)))
     return 1 if failed else 0
 

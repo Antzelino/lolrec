@@ -5,7 +5,7 @@ from common import ROOT, WORK, PROJ, SHOTS, BASE, UNWRITABLE, DESKTOP_LOG, ffmpe
 FFMPEG = ffmpeg()
 import json, requests, shutil, time
 from pathlib import Path
-B = "http://127.0.0.1:8799"; H = {"X-LolRec": "1"}
+B = BASE; H = {"X-LolRec": "1"}
 lib = PROJ / "games"
 def ok(c, m): print(("PASS " if c else "FAIL ") + m); assert c, m
 
