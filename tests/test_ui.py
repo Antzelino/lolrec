@@ -294,7 +294,8 @@ with sync_playwright() as p:
     pg.fill("#stLib", UNWRITABLE); pg.click("#stSave"); pg.wait_for_timeout(500)
     ok("cannot write" in pg.inner_text("#stMsg") and pg.is_visible("#dlgSettings"), "a bad folder is rejected with a message: " + pg.inner_text("#stMsg")[:70])
     pg.click("#stObsTest"); pg.wait_for_function("document.getElementById('stObsResult').textContent.startsWith('Failed') || document.getElementById('stObsResult').textContent.startsWith('OK')", timeout=15000)
-    ok("OBS" in pg.inner_text("#stObsResult"), "OBS test button reports: " + pg.inner_text("#stObsResult")[:70])
+    ok(pg.inner_text("#stObsResult").startswith("Failed") and "29989" in pg.inner_text("#stObsResult"),
+       "OBS test button tries the configured test port (never your real OBS) and reports: " + pg.inner_text("#stObsResult")[:70])
     pg.mouse.click(5, 5); pg.wait_for_timeout(300)
     ok(not pg.evaluate("document.getElementById('dlgSettings').open"), "clicking outside the settings closes them")
     pg.click("#btnSettings"); pg.wait_for_selector("#dlgSettings[open]")

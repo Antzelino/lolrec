@@ -150,5 +150,6 @@ recording for a few seconds after the game closed.
 
 ## Developing (with Claude Code)
 The folder includes `CLAUDE.md` (project notes for Claude Code) and `tests/` (automated checks that drive the viewer in a headless
-browser and take screenshots). To run them: `pip install -r requirements.txt -r requirements-dev.txt`, once
-`python -m playwright install chromium`, then `python tests/run_all.py`. Test data lives in `tests/.work`, never in your real library.
+browser and take screenshots). To run them: `py -m pip install -r requirements.txt -r requirements-dev.txt`, once
+`py -m playwright install chromium`, then `py tests/run_all.py` (use `py`, like the .bat files, so the tests use the same Python as
+lolrec). Test data lives in `tests/.work`, never in your real library; the tests don't open Explorer, touch your clipboard or contact OBS.

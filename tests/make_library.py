@@ -12,7 +12,9 @@ fresh_project()
 (PROJ / "config.json").write_text(json.dumps({
     "library_dir": str(PROJ / "games"), "live_client_url": "http://127.0.0.1:29991",
     "post_game_max_seconds": 2, "poll_interval": 0.5, "loading_timeout_seconds": 30,
-    "viewer": {"port": 8799, "open_browser": False}, "ddragon_url": "http://127.0.0.1:29992"}))
+    "viewer": {"port": 8799, "open_browser": False}, "ddragon_url": "http://127.0.0.1:29992",
+    # never the real OBS on this PC (localhost:4455): nothing listens on this port, so "Test OBS" must say Failed
+    "obs": {"host": "127.0.0.1", "port": 29989, "password": ""}}))
 sys.path.insert(0, str(PROJ))
 
 API_DELAY = 3.0
