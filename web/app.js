@@ -554,8 +554,8 @@ function setMuted(m) { video.muted = m; prefs.muted = m; savePrefs(); syncVolume
 function syncVolumeUI() {
   const lv = video.muted ? 0 : video.volume;
   $("#vol").value = lv; $("#vol").style.setProperty("--v", lv);
-  $("#btnMute").textContent = video.muted || video.volume === 0 ? "Unmute" : "Mute";
-  $("#btnPlay").textContent = video.paused ? "Play" : "Pause";
+  $("#btnMute").classList.toggle("alt", video.muted || video.volume === 0);   // alt = "Unmute" + crossed-out speaker
+  $("#btnPlay").classList.toggle("alt", !video.paused);                      // alt = "Pause" + two bars
 }
 video.addEventListener("click", togglePlay);
 video.addEventListener("contextmenu", e => e.preventDefault());

@@ -23,6 +23,23 @@ with sync_playwright() as p:
     w2=pg.evaluate("document.getElementById('btnMute').getBoundingClientRect().width"); x2=pg.evaluate("document.getElementById('vol').getBoundingClientRect().left")
     ok(w1==w2 and x1==x2 and pg.inner_text("#btnMute")=="Unmute", f"Mute/Unmute keep the same size ({w1}/{w2}) and nothing shifts ({x1}/{x2})")
     pg.click("#btnMute")
+    # icons: one visible icon per button, the right one for the state; Play/Pause never changes size either
+    ICON = """(id => [...document.querySelectorAll('#'+id+' svg.ic')].filter(s => getComputedStyle(s).display !== 'none')
+                 .map(s => s.querySelector('use').getAttribute('href') + ':' + Math.round(s.getBoundingClientRect().width)))"""
+    ok(pg.evaluate(f"{ICON}('btnMute')") == ["#i-sound:12"] and pg.evaluate(f"{ICON}('btnSettings')") == ["#i-gear:13"],
+       f"Mute shows the speaker, Settings the gear: {pg.evaluate(f'{ICON}(\"btnMute\")')} {pg.evaluate(f'{ICON}(\"btnSettings\")')}")
+    pg.evaluate("video.pause()"); pg.wait_for_timeout(100)
+    pw1 = pg.evaluate("document.getElementById('btnPlay').getBoundingClientRect().width"); i1 = pg.evaluate(f"{ICON}('btnPlay')"); t1 = pg.inner_text("#btnPlay")
+    pg.click("#btnMute"); pg.wait_for_timeout(100); im = pg.evaluate(f"{ICON}('btnMute')")
+    pg.screenshot(path=str(SHOTS / "layout_icons_paused_muted.png"), clip=pg.locator("#transport").bounding_box())
+    pg.click("#btnMute")
+    pg.evaluate("video.muted = true; video.play()"); pg.wait_for_timeout(300)
+    pw2 = pg.evaluate("document.getElementById('btnPlay').getBoundingClientRect().width"); i2 = pg.evaluate(f"{ICON}('btnPlay')"); t2 = pg.inner_text("#btnPlay")
+    pg.screenshot(path=str(SHOTS / "layout_icons_playing.png"), clip=pg.locator("#transport").bounding_box())
+    pg.evaluate("video.pause(); video.muted = false"); pg.wait_for_timeout(100)
+    ok(i1 == ["#i-play:12"] and t1 == "Play" and i2 == ["#i-pause:12"] and t2 == "Pause" and im == ["#i-muted:12"] and pw1 == pw2,
+       f"icons follow the state (paused {i1} {t1!r}, playing {i2} {t2!r}, muted {im}) and Play/Pause keeps its width ({pw1}/{pw2})")
+    pg.screenshot(path=str(SHOTS / "layout_icons_settings.png"), clip=pg.locator("#sidefoot").bounding_box())
     ok(pg.evaluate("[video.volume, video.muted, document.getElementById('vol').value]")==[1,False,"1"], "default: viewer volume is exactly 100% and unmuted")
     box=pg.locator("#vol").bounding_box(); y=box["y"]+box["height"]/2
     pg.mouse.move(box["x"]+box["width"]/2,y); pg.mouse.down(); pg.mouse.move(box["x"]-60,y,steps=5); pg.mouse.up()

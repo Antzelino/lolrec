@@ -204,7 +204,16 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 #stage:fullscreen { background: #000; display: flex; }
 #stage:fullscreen video { max-height: 100vh; height: 100vh; }
 #transport { display: flex; gap: 8px; align-items: center; }
-#btnPlay, #btnMute { min-width: 72px; text-align: center; }
+/* icon buttons: an inline SVG icon (1em, text colour) left of the word */
+.btn.icbtn { display: inline-flex; align-items: center; gap: 6px; }
+.btn.icbtn svg.ic { width: 1em; height: 1em; flex: none; fill: currentColor; }
+/* Play/Pause and Mute/Unmute: both words share one grid cell, the hidden one only reserves width -> no jumping */
+.btn.icbtn .lbl { display: inline-grid; }
+.btn.icbtn .lbl > span { grid-area: 1 / 1; text-align: left; }
+.btn.icbtn .lbl > span + span, .btn.icbtn.alt .lbl > span:first-child { visibility: hidden; }
+.btn.icbtn.alt .lbl > span + span { visibility: visible; }
+.btn.icbtn svg.ic + svg.ic, .btn.icbtn.alt svg.ic:first-child { display: none; }
+.btn.icbtn.alt svg.ic + svg.ic { display: block; }
 #transport #clock { margin-left: 6px; }
 /* own slider so the filled part runs exactly from the left end to the thumb, and the thumb reaches both ends */
 #vol { -webkit-appearance: none; appearance: none; width: 110px; height: 18px; background: transparent; margin: 0; --v: 1; --th: 14px; cursor: pointer; }
