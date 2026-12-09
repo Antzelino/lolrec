@@ -250,7 +250,7 @@ with sync_playwright() as p:
     ok(V("v.paused") and pg.inner_text("#btnPlay") == "Play", "our Play/Pause button pauses (label follows)")
     pg.fill("#vol", "0.3"); pg.dispatch_event("#vol", "input"); pg.wait_for_timeout(100)
     ok(abs(V("v.volume") - 0.3) < 0.01, "our volume slider sets the viewer volume")
-    pg.click("#btnMute"); ok(V("v.muted") and pg.inner_text("#btnMute") == "Unmute", "Mute works"); pg.click("#btnMute")
+    pg.click("#btnMute"); ok(V("v.muted") and pg.get_attribute("#btnMute", "aria-label") == "Unmute", "Mute works"); pg.click("#btnMute")
     ok(json.loads(pg.evaluate("localStorage.getItem('lolrec.prefs')"))["volume"] == 0.3, "volume is remembered in this browser")
     pg.keyboard.press("m"); ok(V("v.muted"), "M toggles mute"); pg.keyboard.press("m")
     pg.fill("#vol", "1"); pg.dispatch_event("#vol", "input")

@@ -559,7 +559,9 @@ const toggleMute = () => setMuted(!(video.muted || video.volume === 0));
 function syncVolumeUI() {
   const lv = video.muted ? 0 : video.volume;
   $("#vol").value = lv; $("#vol").style.setProperty("--v", lv);
-  $("#btnMute").classList.toggle("alt", video.muted || video.volume === 0);   // alt = "Unmute" + speaker with waves (icon = what a click does, like Play)
+  // Mute shows the current state (unlike Play): speaker with waves = sound on, speaker with X = silent (muted or volume 0)
+  const silent = video.muted || video.volume === 0, mb = $("#btnMute");
+  mb.classList.toggle("alt", silent); mb.title = silent ? "Unmute (M)" : "Mute (M)"; mb.setAttribute("aria-label", silent ? "Unmute" : "Mute");
   $("#btnPlay").classList.toggle("alt", !video.paused);                      // alt = "Pause" + two bars
 }
 video.addEventListener("click", togglePlay);
@@ -576,7 +578,30 @@ $("#vol").addEventListener("input", e => {
 // remember the volume you settled on (where you let go, or where a drag to 0 started), for Unmute
 $("#vol").addEventListener("pointerdown", () => { if (!video.muted && video.volume > 0) { prefs.lastVolume = video.volume; savePrefs(); } });
 $("#vol").addEventListener("change", e => { if (+e.target.value > 0) { prefs.lastVolume = +e.target.value; savePrefs(); } e.target.blur(); });
-video.volume = clamp(Number(prefs.volume), 0, 1); video.muted = !!prefs.muted; syncVolumeUI();
+// let go of focus when the mouse button comes up, even if the value didn't change (a click on the knob alone):
+// the gold focus outline is only for while you drag (keyboard Tab focus still keeps it)
+$("#vol").addEventListener("pointerup", e => e.target.blur());
+$("#vol").addEventListener("lostpointercapture", e => e.target.blur());
+// saved prefs can be anything (old versions, hand edits): fall back to sane values instead of breaking the player
+const volPref = (x, dflt) => { const n = Number(x); return x !== null && x !== "" && Number.isFinite(n) ? clamp(n, 0, 1) : dflt; };
+prefs.volume = volPref(prefs.volume, 1); prefs.lastVolume = volPref(prefs.lastVolume, undefined); prefs.muted = prefs.muted === true; savePrefs();
+video.volume = prefs.volume; video.muted = prefs.muted; syncVolumeUI();
+
+// mouse wheel over the slider: 5% per notch; never scrolls the page or zooms the timeline
+function setVolume(v) {
+  v = Math.round(clamp(v, 0, 1) * 100) / 100;
+  video.volume = v; video.muted = v === 0;
+  prefs.volume = v; prefs.muted = video.muted; savePrefs(); syncVolumeUI();
+}
+let lastWheel = 0;
+$("#vol").addEventListener("wheel", e => {
+  e.preventDefault(); e.stopPropagation();
+  const cur = video.muted ? 0 : video.volume;
+  // notches less than 0.6 s apart are one scroll; remember where it started, so Unmute after wheeling to 0 goes back there
+  if (performance.now() - lastWheel > 600 && cur > 0) prefs.lastVolume = cur;
+  lastWheel = performance.now();
+  setVolume(cur + (e.deltaY < 0 ? 0.05 : e.deltaY > 0 ? -0.05 : 0));
+}, {passive: false});
 
 
 function seekToG(g, ensureG) {
@@ -632,8 +657,11 @@ function tick() {
   requestAnimationFrame(tick);
 }
 
+const k0 = e => (e.key || "").toLowerCase();
 document.addEventListener("keydown", e => {
-  if (["SELECT", "INPUT", "TEXTAREA"].includes(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const isText = ["SELECT", "TEXTAREA"].includes(e.target.tagName) || (e.target.tagName === "INPUT" && e.target.type !== "range");
+  if (isText || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.id === "vol" && k0(e) !== "m") return;          // on the volume slider only M is ours (arrows/Home/End move it)
   if (document.querySelector("dialog[open]") && !e.target.closest("dialog")) return;
   if (document.querySelector("dialog[open]")) return;
   const k = e.key;

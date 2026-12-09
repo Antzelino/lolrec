@@ -31,6 +31,7 @@ SUITES = {
     "ui": True,          # the big browser test: timeline, clips, History, settings ...
     "follow": True,      # live highlight of the current event
     "layout": True,      # window fit, controls under the video, volume slider
+    "volume": True,      # volume controls under stress (M mid-drag, keyboard, reload, bad prefs) + mouse wheel
     "resize": True,      # resizable panes
     "leftcol": True,     # left column minimum width, filter order, 3-row events minimum
     "clips2": True,      # delete clips from the list
