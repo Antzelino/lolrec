@@ -6,6 +6,7 @@ import shutil
 import time
 from pathlib import Path
 
+from .names import game_mode_name
 from .util import read_json, write_json_atomic
 
 _cache: dict = {}
@@ -77,7 +78,8 @@ def summarize(game: dict, lib: Path = None) -> dict:
         "id": game["id"],
         "status": live_status(game),
         "startedAt": game.get("startedAt"),
-        "mode": game.get("gameMode"),
+        "mode": game_mode_name(game.get("gameMode")),   # readable name ("KIWI" -> "ARAM Mayhem")
+        "modeCode": game.get("gameMode"),
         "duration": game.get("duration"),
         "result": game.get("result"),
         "champion": me["champion"] if me else None,

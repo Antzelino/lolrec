@@ -270,12 +270,26 @@ with sync_playwright() as p:
     ok(pg.is_disabled("#stSave"), "Save is greyed out while nothing has changed")
     ok(pg.is_checked("input[name=limit][value=none]") and pg.is_disabled("#stMaxGames") and pg.is_disabled("#stMaxGb"), "with no limit set: 'Keep everything' is selected, number fields are off")
     ok("Nothing is deleted" in pg.inner_text("#stUsageText") and pg.is_hidden("#stUsageMeter"), "usage line: " + pg.inner_text("#stUsageText"))
-    ok(pg.input_value("#stLead") == "3", "jump-back setting shows 3")
+    ok(pg.input_value("#stLead") == "3000" and pg.input_value("#stBefore") == "4000" and pg.input_value("#stAfter") == "4000",
+       "timings are shown in ms with the defaults 3000 / 4000 / 4000")
+    ok(not pg.query_selector("#stLoading") and not pg.query_selector("#stModes") and "Recording" not in pg.inner_text("#dlgSettings"),
+       "the Recording section is gone (always records from the loading screen, every mode)")
+    widths = pg.evaluate("['#stLead','#stBefore','#stAfter'].map(s => document.querySelector(s).getBoundingClientRect().width)")
+    ok(all(55 <= w <= 72 for w in widths), f"the ms fields are compact (about 4 digits): {widths}")
+    pg.fill("#stLead", "9999"); fits = pg.evaluate("(() => { const e = document.getElementById('stLead'); return e.scrollWidth <= e.clientWidth; })()")
+    ok(fits, "a 4-digit value fits in the field"); pg.fill("#stLead", "3000")
+    gap = pg.evaluate("""(() => { const [a, b] = document.querySelectorAll('.st-line > label');
+        const r = document.createRange(); r.selectNodeContents(a); return b.getBoundingClientRect().left - r.getBoundingClientRect().right; })()""")
+    ok(0 <= gap <= 10, f"no wide gap between 'before an event' and 'and ends' ({gap:.0f}px)")
+    ok(pg.get_attribute("#stObsPass", "type") == "password" and pg.input_value("#stObsPass") == "" and "unchanged" not in pg.content(),
+       "no OBS password saved: the field is empty (no '(unchanged)' text)")
     pg.screenshot(path=str(SHOTS / "ui_settings.png"))
+    pg.screenshot(path=str(SHOTS / "ui_settings_viewer.png"), clip=pg.locator("#stLead").evaluate("""e => { const r = e.closest('.st-grid').getBoundingClientRect(), l = e.getBoundingClientRect();
+        return {x: r.left, y: l.top - 70, width: r.width, height: 130}; }"""))
     pg.check("input[name=limit][value=games]"); ok(pg.is_enabled("#stMaxGames") and pg.is_disabled("#stMaxGb") and pg.is_enabled("#stSave"), "choosing 'latest N games' enables only that number, and Save lights up")
     pg.fill("#stMaxGames", "1")
     ok("of 1 games" in pg.inner_text("#stUsageText") and pg.is_visible("#stUsageMeter"), "usage line updates live: " + pg.inner_text("#stUsageText"))
-    pg.fill("#stLead", "1")
+    pg.fill("#stLead", "1000")
     pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.length > 0")
     ok(pg.is_visible("#dlgSettings") and "Saved." == pg.inner_text("#stMsg"), "Save keeps the dialog open and confirms: " + pg.inner_text("#stMsg"))
     ok(pg.is_disabled("#stSave"), "Save is greyed out again after saving")
@@ -290,7 +304,26 @@ with sync_playwright() as p:
     pg.fill("#stMaxGb", "250"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
     saved = json.loads((PROJ / "config.json").read_text()); ok(saved["max_games"] == 0 and saved["max_total_gb"] == 250, "switching to a size limit clears the games limit")
     ok(pg.is_hidden("#stUsageMeter") is False and "of 250 GB" in pg.inner_text("#stUsageText"), "size usage: " + pg.inner_text("#stUsageText"))
-    pg.fill("#stLead", "3"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
+    pg.fill("#stLead", "2500"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
+    ok(json.loads((PROJ / "config.json").read_text(encoding="utf-8"))["seek_lead_seconds"] == 2.5 and pg.input_value("#stLead") == "2500",
+       "2500 ms is stored as 2.5 s and shown as 2500 again")
+    pg.fill("#stLead", "3000"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
+
+    # OBS password: dots when saved, any edit replaces it completely, it never reaches the page
+    pg.click("#stObsPass"); pg.keyboard.type("hunter2"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
+    cfgnow = json.loads((PROJ / "config.json").read_text(encoding="utf-8"))
+    shown = pg.input_value("#stObsPass")
+    ok(cfgnow["obs"]["password"] == "hunter2" and len(shown) == 10 and "hunter" not in shown and pg.get_attribute("#stObsPass", "type") == "password"
+       and "hunter2" not in json.dumps(pg.evaluate("fetch('/api/settings').then(r => r.json())")),
+       "a saved password shows as dots, and the real one is never sent to the page")
+    ok(pg.is_disabled("#stSave"), "the dots alone don't count as a change")
+    pg.screenshot(path=str(SHOTS / "ui_settings_password.png"), clip=pg.locator("#stObsPass").evaluate("""e => { const r = e.closest('.st-grid').getBoundingClientRect(), l = e.getBoundingClientRect();
+        return {x: r.left, y: l.top - 70, width: r.width, height: 120}; }"""))
+    pg.click("#stObsPass"); pg.keyboard.press("End"); pg.keyboard.type("x")
+    ok(pg.input_value("#stObsPass") == "x" and pg.is_enabled("#stSave"), "typing into the dots replaces them (no half-edited old password)")
+    pg.keyboard.press("Backspace"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
+    ok(json.loads((PROJ / "config.json").read_text(encoding="utf-8"))["obs"]["password"] == "" and pg.input_value("#stObsPass") == "",
+       "clearing the field and saving removes the password")
     pg.fill("#stLib", UNWRITABLE); pg.click("#stSave"); pg.wait_for_timeout(500)
     ok("cannot write" in pg.inner_text("#stMsg") and pg.is_visible("#dlgSettings"), "a bad folder is rejected with a message: " + pg.inner_text("#stMsg")[:70])
     pg.click("#stObsTest"); pg.wait_for_function("document.getElementById('stObsResult').textContent.startsWith('Failed') || document.getElementById('stObsResult').textContent.startsWith('OK')", timeout=15000)

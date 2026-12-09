@@ -23,7 +23,7 @@ class Watcher:
     def _wait_for_game(self, cfg, lc):
         """Block until a game exists. Returns (stats, via_process): either the API answered (stats),
         or only the game *process* is up (loading screen; stats is None)."""
-        use_proc = cfg["start_on_loading_screen"] and proc.available()
+        use_proc = proc.available()   # recording always starts on the loading screen (needs psutil)
         last_proc = 0.0
         while True:
             try:
@@ -107,10 +107,6 @@ class Watcher:
             if lc.is_replay():
                 self._discard(obs, "this is a replay")
                 return None
-            modes = cfg.get("record_modes") or []
-            if modes and stats.get("gameMode") not in modes:
-                self._discard(obs, f"game mode {stats.get('gameMode')!r} is not in record_modes {modes}")
-                return None
             session = Session(cfg, lc, obs, rec_start)
             session.run(stats)
             return session
@@ -128,7 +124,7 @@ class Watcher:
                 log(f"Updated the event data of {n} older game(s).")
         except Exception:
             pass
-        if cfg["start_on_loading_screen"] and not proc.available():
+        if not proc.available():
             log("Note: 'psutil' is not installed, so recording starts about 1 second into the game. "
                 "Run setup.bat to fix that.")
         log("Waiting for a League game to start... (Ctrl+C to quit)")

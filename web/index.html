@@ -157,24 +157,19 @@
     </fieldset>
     <div id="stPlan" class="notice" hidden></div>
 
-    <h3>Recording</h3>
-    <label class="chk"><input type="checkbox" id="stLoading"> Start recording on the loading screen (so the video includes game second 0)</label>
-    <div class="sub" id="stPsutil"></div>
-    <label>Only record these game modes <input id="stModes" class="wide" placeholder="empty = all, e.g. ARAM"></label>
-
     <h3>OBS connection</h3>
     <div class="st-two">
       <label>Host <input id="stObsHost"></label>
       <label>Port <input id="stObsPort" type="number"></label>
     </div>
-    <label>Password <input id="stObsPass" type="password" class="wide" autocomplete="off"></label>
+    <label>Password <input id="stObsPass" type="password" class="wide" autocomplete="new-password" spellcheck="false"></label>
     <div><button class="btn sm" id="stObsTest">Test connection</button> <span id="stObsResult" class="sub"></span></div>
 
     <h3>Viewer</h3>
-    <label>When I click an event, jump to <input id="stLead" type="number" min="0" step="1"> seconds before it</label>
-    <div class="st-two">
-      <label>Clip starts <input id="stBefore" type="number" min="0" step="1"> s before an event</label>
-      <label>and ends <input id="stAfter" type="number" min="0" step="1"> s after</label>
+    <label>When I click an event, jump to <input id="stLead" class="ms" type="number" min="0" max="9999" step="100"> ms before it</label>
+    <div class="st-line">
+      <label>Clip starts <input id="stBefore" class="ms" type="number" min="0" max="9999" step="100"> ms before an event</label>
+      <label>and ends <input id="stAfter" class="ms" type="number" min="0" max="9999" step="100"> ms after</label>
     </div>
     <div class="sub" id="stFfmpeg"></div>
   </div>

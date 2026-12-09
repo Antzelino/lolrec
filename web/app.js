@@ -815,15 +815,35 @@ const LIMIT_DEFAULT = {games: 50, gb: 100};
 let stSnap = null, stUsage = null, stBoth = false;
 const stMode = () => (document.querySelector('#stLimit input[name=limit]:checked') || {}).value || "none";
 
+const msField = sel => Math.round(Number($(sel).value) || 0) / 1000;   // the fields show milliseconds, config stores seconds
+const toMs = s => Math.round((Number(s) || 0) * 1000);
+// OBS password: never sent to the page. If one is saved the field shows dots (a dummy value); any edit replaces the dummy
+// completely, so you can type a new one or clear it, but never see or half-edit the old one.
+const stPass = {dirty: false, saved: false};
+const PASS_DUMMY = "•".repeat(10);   // what is in the field doesn't matter: type=password draws it as dots
+function stPassReset(hasPassword) {
+  stPass.dirty = false; stPass.saved = !!hasPassword;
+  const el = $("#stObsPass"); el.value = hasPassword ? PASS_DUMMY : ""; el.placeholder = hasPassword ? "" : "none";
+}
+$("#stObsPass").addEventListener("beforeinput", e => {
+  if (stPass.dirty) return;
+  stPass.dirty = true;
+  if (!stPass.saved) return;
+  e.preventDefault();                                         // replace the dots instead of editing them
+  const el = e.target, typed = e.inputType.startsWith("insert") ? (e.data ?? (e.dataTransfer && e.dataTransfer.getData("text")) ?? "") : "";
+  el.value = typed; el.setSelectionRange(typed.length, typed.length);
+  el.dispatchEvent(new Event("input", {bubbles: true}));
+});
+$("#stObsPass").addEventListener("focus", e => { if (stPass.saved && !stPass.dirty) e.target.select(); });
+
 function stRead() {
   const mode = stMode();
   return {
     lib: $("#stLib").value.trim(), clips: $("#stClips").value.trim(),
     limit: mode === "games" ? {mode, n: Number($("#stMaxGames").value) || 0} : mode === "gb" ? {mode, gb: Number($("#stMaxGb").value) || 0} : {mode},
-    loading: $("#stLoading").checked,
-    modes: $("#stModes").value.split(",").map(x => x.trim()).filter(Boolean),
     host: $("#stObsHost").value.trim(), port: Number($("#stObsPort").value) || 0,
-    before: Number($("#stBefore").value) || 0, after: Number($("#stAfter").value) || 0, lead: Number($("#stLead").value) || 0,
+    before: msField("#stBefore"), after: msField("#stAfter"), lead: msField("#stLead"),   // seconds (the fields show ms)
+    pass: stPass.dirty ? $("#stObsPass").value : null,
   };
 }
 function stFill(s) {
@@ -832,14 +852,11 @@ function stFill(s) {
   const mode = s.max_games > 0 ? "games" : s.max_total_gb > 0 ? "gb" : "none";
   document.querySelector(`#stLimit input[value=${mode}]`).checked = true;
   $("#stMaxGames").value = s.max_games || LIMIT_DEFAULT.games; $("#stMaxGb").value = s.max_total_gb || LIMIT_DEFAULT.gb;
-  $("#stLoading").checked = s.start_on_loading_screen; $("#stModes").value = (s.record_modes || []).join(", ");
-  $("#stObsHost").value = s.obs.host; $("#stObsPort").value = s.obs.port; $("#stObsPass").value = "";
-  $("#stObsPass").placeholder = s.obs.hasPassword ? "(unchanged)" : "(none)";
-  $("#stBefore").value = s.clip_before_seconds; $("#stAfter").value = s.clip_after_seconds; $("#stLead").value = s.seek_lead_seconds;
+  $("#stObsHost").value = s.obs.host; $("#stObsPort").value = s.obs.port; stPassReset(s.obs.hasPassword);
+  $("#stBefore").value = toMs(s.clip_before_seconds); $("#stAfter").value = toMs(s.clip_after_seconds); $("#stLead").value = toMs(s.seek_lead_seconds);
   stUsage = s.usage;
   const u = s.usage;
   $("#stLibNote").textContent = `${u.games} game${u.games === 1 ? "" : "s"} use${u.games === 1 ? "s" : ""} ${fmtBytes(u.usedBytes)} here; ${fmtBytes(u.freeBytes)} free of ${fmtBytes(u.totalBytes)} on this drive. If you change the folder, games already recorded stay in the old one.`;
-  $("#stPsutil").textContent = s.psutil ? "" : "The 'psutil' package is not installed (run setup.bat), so this has no effect and recording starts about 1 second into the game.";
   $("#stFfmpeg").textContent = s.ffmpeg ? "" : "ffmpeg was not found - clips cannot be made. Run setup.bat again.";
   stSnap = stRead(); stSync();
 }
@@ -855,7 +872,7 @@ function stSync() {
   if (frac != null && frac > 1) text += " Over the limit: the oldest games are deleted after your next recording.";
   if (stBoth && JSON.stringify(f.limit) === JSON.stringify(stSnap && stSnap.limit)) text += " (config.json sets both limits and whichever is reached first applies; choosing one here replaces that.)";
   $("#stUsageText").textContent = text; setMeter($("#stUsageMeter"), frac);
-  const dirty = !stSnap || JSON.stringify(f) !== JSON.stringify(stSnap) || $("#stObsPass").value !== "";
+  const dirty = !stSnap || JSON.stringify(f) !== JSON.stringify(stSnap);
   $("#stSave").disabled = !dirty;
   if (dirty) $("#stMsg").textContent = "";
 }
@@ -899,7 +916,7 @@ closeOnBackdrop($("#dlgSettings")); closeOnBackdrop($("#dlgClip"));
 
 $("#stSave").onclick = async () => {
   const f = stRead(), body = {
-    library_dir: f.lib, clips_dir: f.clips, start_on_loading_screen: f.loading, record_modes: f.modes,
+    library_dir: f.lib, clips_dir: f.clips,
     clip_before_seconds: f.before, clip_after_seconds: f.after, seek_lead_seconds: f.lead,
     obs: {host: f.host, port: f.port},
   };
@@ -908,7 +925,7 @@ $("#stSave").onclick = async () => {
     body.max_games = f.limit.mode === "games" ? Math.round(f.limit.n) : 0;
     body.max_total_gb = f.limit.mode === "gb" ? f.limit.gb : 0;
   }
-  if ($("#stObsPass").value !== "") body.obs.password = $("#stObsPass").value;
+  if (f.pass !== null) body.obs.password = f.pass;          // only when edited; empty = remove the password
   $("#stSave").disabled = true;
   try {
     const s = await api("/api/settings", {method: "POST", body});
@@ -922,7 +939,7 @@ $("#stSave").onclick = async () => {
 $("#stObsTest").onclick = async () => {
   const out = $("#stObsResult"); out.textContent = "Connecting...";
   const body = {host: $("#stObsHost").value, port: +$("#stObsPort").value};
-  if ($("#stObsPass").value !== "") body.password = $("#stObsPass").value;
+  if (stPass.dirty) body.password = $("#stObsPass").value;  // otherwise the server uses the saved one
   try { const r = await api("/api/settings/test-obs", {method: "POST", body}); out.textContent = (r.ok ? "OK: " : "Failed: ") + r.message; }
   catch (e) { out.textContent = "Failed: " + e.message; }
 };

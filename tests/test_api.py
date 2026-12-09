@@ -32,7 +32,30 @@ ok(requests.get(B + "/api/icon/champion/Brand").status_code == 404, "unknown cha
 ok(requests.get(B + "/api/icon/champion/..%2F..%2Fconfig").status_code == 404, "icon path traversal -> 404")
 ok(requests.post(f"{B}/api/games/{g[2]['id']}/keep", headers=H, json={"keep": True}).status_code in (404, 405), "the Keep endpoint is gone")
 ok(all("keep" not in x for x in g), "no 'keep' field in game summaries")
+
+# --- game mode names: the API's internal code ("KIWI") is shown as the real name, unknown codes as they are
+def set_mode(gid, code):
+    f = lib / gid / "game.json"; j = json.loads(f.read_text(encoding="utf-8")); j["gameMode"] = code
+    f.write_text(json.dumps(j), encoding="utf-8")
+set_mode(g[1]["id"], "KIWI"); set_mode(g[2]["id"], "ZZNEWMODE")
+gm = {x["id"]: x for x in requests.get(B + "/api/games").json()}
+ok(gm[g[1]["id"]]["mode"] == "ARAM Mayhem" and gm[g[1]["id"]]["modeCode"] == "KIWI", f"KIWI is shown as ARAM Mayhem: {gm[g[1]['id']]['mode']!r}")
+ok(gm[g[2]["id"]]["mode"] == "ZZNEWMODE", "an unknown mode code is shown unchanged")
+ok(gm[g[0]["id"]]["mode"] == "ARAM", "ARAM stays ARAM")
+ok(json.loads((lib / g[1]["id"] / "game.json").read_text(encoding="utf-8"))["gameMode"] == "KIWI", "the saved game keeps the raw code")
+st = requests.get(B + "/api/settings").json()
+ok("record_modes" not in st and "start_on_loading_screen" not in st and "psutil" not in st,
+   "the removed Recording settings are gone from the settings API")
 ok(requests.get(B + "/api/config").json()["seekLead"] == 3, "jump-back default is 3 s")
+# an older config.json (v2) that still has the removed settings is cleaned up automatically, other values kept
+cf = PROJ / "config.json"; old_cfg = json.loads(cf.read_text(encoding="utf-8"))
+cf.write_text(json.dumps({**old_cfg, "config_version": 2, "start_on_loading_screen": False, "record_modes": ["ARAM"], "clip_before_seconds": 4}), encoding="utf-8")
+requests.get(B + "/api/settings")
+new_cfg = json.loads(cf.read_text(encoding="utf-8"))
+ok(new_cfg["config_version"] == 3 and "start_on_loading_screen" not in new_cfg and "record_modes" not in new_cfg
+   and new_cfg["clip_before_seconds"] == 4 and new_cfg["library_dir"] == old_cfg["library_dir"],
+   "old config.json: the removed Recording settings are dropped, everything else is kept")
+cf.write_text(json.dumps(old_cfg), encoding="utf-8")
 
 # --- retention (no keep: oldest first, newest always safe)
 oldest, mid, newest = g[2]["id"], g[1]["id"], g[0]["id"]

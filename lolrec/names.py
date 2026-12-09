@@ -17,6 +17,29 @@ MONSTERS = {
     "sru_plant_health": "Honeyfruit", "sru_plant_vision": "Scryer's Bloom", "sru_plant_satchel": "Blast Cone",
 }
 
+# Game modes: the Live Client API's gameStats.gameMode is an internal code ("KIWI" = ARAM Mayhem). Riot's official list
+# (static.developer.riotgames.com/docs/lol/gameModes.json) lags behind new modes, so newer codes are added by hand below it.
+# Unknown codes are shown as they are; to add one, add a line here. Saved games keep the raw code.
+GAME_MODES = {
+    # from Riot's gameModes.json
+    "CLASSIC": "Classic", "ODIN": "Dominion", "ARAM": "ARAM", "TUTORIAL": "Tutorial", "URF": "URF",
+    "DOOMBOTSTEEMO": "Doom Bots", "ONEFORALL": "One for All", "ASCENSION": "Ascension", "FIRSTBLOOD": "Snowdown Showdown",
+    "KINGPORO": "Legend of the Poro King", "SIEGE": "Nexus Siege", "ASSASSINATE": "Blood Hunt Assassin",
+    "ARSR": "All Random Summoner's Rift", "DARKSTAR": "Dark Star: Singularity", "STARGUARDIAN": "Star Guardian Invasion",
+    "PROJECT": "PROJECT: Hunters", "GAMEMODEX": "Nexus Blitz", "ODYSSEY": "Odyssey: Extraction", "NEXUSBLITZ": "Nexus Blitz",
+    "ULTBOOK": "Ultimate Spellbook", "SWIFTPLAY": "Swiftplay", "BRAWL": "Brawl",
+    # newer code names, not (yet) in Riot's list
+    "KIWI": "ARAM Mayhem", "CHERRY": "Arena", "STRAWBERRY": "Swarm", "PRACTICETOOL": "Practice Tool",
+}
+
+
+def game_mode_name(code) -> str | None:
+    """'KIWI' -> 'ARAM Mayhem'; unknown codes come back unchanged, None stays None."""
+    if not code:
+        return code
+    return GAME_MODES.get(str(code).strip().upper(), code)
+
+
 _SUFFIX = re.compile(r"(\.\d+)+$")
 _PREFIX = re.compile(r"^(sru|srx|ha|ap|cherry)_", re.IGNORECASE)
 

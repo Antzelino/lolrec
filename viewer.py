@@ -10,7 +10,7 @@ from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 from werkzeug.utils import safe_join
 
 from lolrec import clips as clipmod
-from lolrec import icons, proc
+from lolrec import icons
 from lolrec.config import ROOT, load_config, update_config
 from lolrec.ffmpegutil import find_ffmpeg, probe
 from lolrec.obs import ObsController, ObsError
@@ -270,11 +270,10 @@ def api_settings_get():
     return jsonify({
         "library_dir": c["library_dir"], "clips_dir": c["clips_dir"],
         "max_games": c["max_games"], "max_total_gb": c["max_total_gb"],
-        "record_modes": c["record_modes"], "start_on_loading_screen": c["start_on_loading_screen"],
         "clip_before_seconds": c["clip_before_seconds"], "clip_after_seconds": c["clip_after_seconds"],
         "seek_lead_seconds": c["seek_lead_seconds"],
         "obs": {"host": c["obs"]["host"], "port": c["obs"]["port"], "hasPassword": bool(c["obs"]["password"])},
-        "usage": usage(c), "ffmpeg": bool(find_ffmpeg()), "psutil": proc.available(),
+        "usage": usage(c), "ffmpeg": bool(find_ffmpeg()),
     })
 
 
@@ -300,12 +299,6 @@ def api_settings_set():
             if not 0 <= g <= 1e6:
                 raise ValueError("Max size must be 0 or more")
             upd["max_total_gb"] = g
-        if "record_modes" in b:
-            if not isinstance(b["record_modes"], list):
-                raise ValueError("record_modes must be a list")
-            upd["record_modes"] = [str(x).strip() for x in b["record_modes"] if str(x).strip()]
-        if "start_on_loading_screen" in b:
-            upd["start_on_loading_screen"] = bool(b["start_on_loading_screen"])
         for key, what in (("clip_before_seconds", "Clip padding"), ("clip_after_seconds", "Clip padding"),
                           ("seek_lead_seconds", "Jump-back time")):
             if key in b:

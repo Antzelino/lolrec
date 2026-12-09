@@ -148,6 +148,8 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .st-grid input.wide { width: 100%; }
 .st-grid label { flex-wrap: wrap; }
 .st-grid input[type=number] { width: 90px; }
+.st-grid input.ms { width: 68px; }                 /* up to 4 digits (milliseconds) plus the spinner */
+.st-line { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }   /* one sentence: no extra gap between its parts */
 .notice { border: 1px solid var(--accent); padding: 8px 10px; }
 
 #toast { position: fixed; right: 18px; bottom: 18px; background: #0c0c0d; border: 1px solid #55555e; padding: 8px 14px; z-index: 50; max-width: 420px; }

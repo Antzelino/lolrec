@@ -14,6 +14,7 @@ from pathlib import Path
 from . import proc
 from .analyzers import ANALYSIS_VERSION, run_all
 from .ffmpegutil import find_ffmpeg, probe
+from .names import game_mode_name
 from .obs import ObsController, ObsError, newest_file, wait_for_file
 from .util import log, norm, write_json_atomic
 
@@ -105,7 +106,7 @@ class Session:
             "gameMode": first_stats.get("gameMode"), "mapName": first_stats.get("mapName"),
             "video": None, "markers": [],
         }
-        log(f"Game detected: {self._my_champion() or '?'} ({first_stats.get('gameMode')}).")
+        log(f"Game detected: {self._my_champion() or '?'} ({game_mode_name(first_stats.get('gameMode'))}).")
 
         interrupted = False
         try:

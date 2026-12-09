@@ -42,7 +42,7 @@ Old games still work (the viewer detects their video frame rate the first time y
 
 **Test it first:** start a *Practice Tool* game, play ~1 minute, quit. The recorder window should say "Saved ...".
 
-The recorder starts OBS as soon as the League game process appears (the loading screen), so the video includes game second 0.
+The recorder always starts OBS as soon as the League game process appears (the loading screen), so the video includes game second 0. (This is not a setting.)
 The viewer starts playback at game second 0 and hides the loading screen. (If `psutil` is missing it falls back to starting
 when the game's API answers, about 1 second in. Setup installs it.)
 
@@ -51,6 +51,9 @@ when the game's API answers, about 1 second in. Setup installs it.)
 **History** (left): newest first. Each row shows your champion's icon, the champion, Win/Lose and your score (K/D/A) first;
 the mode, date, length and file size are the smaller grey line, and your best multikill is the one gold badge. Hover a row
 for *Delete*. All games are kept until you delete them or a limit from Settings is reached (see below).
+The mode is shown by its real name: League reports internal code names (ARAM Mayhem is `KIWI`, Arena is `CHERRY`), and lolrec
+translates them with a list in `lolrec/names.py`. A mode not on the list yet shows its code; add one line there to name it.
+Every game mode is recorded; there is no mode filter.
 The bottom-left shows how much space the library uses and, if you set a limit, how much of it is used.
 
 Champion icons come from Riot's public Data Dragon and are downloaded once into the `cache` folder (by the viewer, not your
@@ -64,6 +67,10 @@ get a small symbol, and their names are readable (`SRU_Red.8.1` shows as *Red Br
 - Mouse wheel zooms around the pointer, Shift+wheel pans, the strip underneath shows the whole game with your zoom window
   (drag it to pan). Zoom in far enough to put the playhead on a single frame.
 - Click a marker to start playback 3 seconds before it (change this in Settings > Viewer).
+- Settings > Viewer takes its times in milliseconds (1000 ms = 1 s): the jump before an event (default 3000 ms) and how much a
+  clip includes before and after an event (default 4000 ms each).
+- Settings > OBS connection: a saved password shows as dots and is never shown again. Type into the field to replace it, clear it
+  to remove it, and use *Test connection* to check it.
 
 **Filters**: your kills, multikills, deaths and assists are shown by default. One toggle, *Others' events*, adds everyone
 else's kills and multikills.

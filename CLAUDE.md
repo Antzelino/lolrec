@@ -30,7 +30,10 @@ every point is answered (fixed, or explained why not).
 - Left column and Events list are resizable; the left column's minimum is *measured* from its widest row; the window must never
   show a scrollbar (video takes the leftover height). Events minimum = exactly 3 rows (`--row-h`).
 - Event rows always read: killer icon, arrow, victim icon(s), then text ("You killed Ahri", "Zed killed you", "Kai'Sa: Penta Kill").
-- Removed on purpose (do not bring back unasked): Keep, Moments tab, "multikills at least" filter, Download/Drag buttons.
+- Removed on purpose (do not bring back unasked): Keep, Moments tab, "multikills at least" filter, Download/Drag buttons,
+  the Settings "Recording" section (always records from the loading screen; always records every game mode).
+- Settings > Viewer shows times in **ms**; config.json still stores seconds (`seek_lead_seconds`, `clip_*_seconds`).
+  The OBS password field shows dots for a saved password (a dummy value; the real one never reaches the browser).
 
 ## Testing - do this for every change, before saying it is done
 Everything runs on the owner's **Windows 10 PC** (not a Linux sandbox). Always use `py`, the Python that `recorder.bat` /

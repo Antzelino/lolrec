@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = ROOT / "config.json"
 
-CONFIG_VERSION = 2   # bump when a default changes in a way that existing config files must pick up
+CONFIG_VERSION = 3   # bump when a default changes in a way that existing config files must pick up
 
 DEFAULTS = {
     # Where recordings + game data are stored (relative paths are relative to the project folder).
@@ -25,18 +25,12 @@ DEFAULTS = {
     # OBS WebSocket (OBS 28+: Tools -> WebSocket Server Settings).
     "obs": {"host": "localhost", "port": 4455, "password": ""},
     "poll_interval": 1.0,
-    # Start recording as soon as the League game process appears (loading screen), so the video
-    # contains game second 0. Needs the 'psutil' package; without it recording starts when the
-    # game's API comes up (about game second 1).
-    "start_on_loading_screen": True,
     # Give up if a game process is running but the game never starts (seconds).
     "loading_timeout_seconds": 900,
     # Keep recording this long after the game reports it ended (victory/defeat screen).
     "post_game_max_seconds": 180,   # after the game ends, keep recording until you leave the end screen (but never longer than this)
     # Stop if the game API has been unreachable this long (game closed/crashed).
     "lost_grace_seconds": 20,
-    # Only record these game modes. Empty = record everything.
-    "record_modes": [],
     # Extra names that count as "you" (normally detected automatically).
     "my_names": [],
     # Kills by one champion closer together than this many seconds form a multikill.
@@ -51,7 +45,7 @@ DEFAULTS = {
     # in the "cache" folder next to the program; the viewer shows initials if they cannot be fetched.
     "ddragon_url": "https://ddragon.leagueoflegends.com",
     # Default clip padding around a marker (seconds before / after).
-    "clip_before_seconds": 8,
+    "clip_before_seconds": 4,
     "clip_after_seconds": 4,
     "viewer": {"host": "127.0.0.1", "port": 8765, "open_browser": True},
 }
@@ -89,6 +83,9 @@ def _migrate() -> None:
     if raw.get("seek_lead_seconds") == 5:   # the old default; the new one is 3
         raw["seek_lead_seconds"] = 3
     raw.pop("keep", None)
+    # v3: recording always starts on the loading screen and every game mode is recorded - no longer settings
+    raw.pop("start_on_loading_screen", None)
+    raw.pop("record_modes", None)
     raw["config_version"] = CONFIG_VERSION
     tmp = CONFIG_PATH.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
