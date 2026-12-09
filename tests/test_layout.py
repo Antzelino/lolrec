@@ -24,10 +24,13 @@ with sync_playwright() as p:
     ok(w1==w2 and x1==x2 and pg.inner_text("#btnMute")=="Unmute", f"Mute/Unmute keep the same size ({w1}/{w2}) and nothing shifts ({x1}/{x2})")
     pg.click("#btnMute")
     # icons: one visible icon per button, the right one for the state; Play/Pause never changes size either
-    ICON = """(id => [...document.querySelectorAll('#'+id+' svg.ic')].filter(s => getComputedStyle(s).display !== 'none')
+    ICON = """(id => [...document.querySelectorAll('#'+id+' svg.bi')].filter(s => getComputedStyle(s).display !== 'none')
                  .map(s => s.querySelector('use').getAttribute('href') + ':' + Math.round(s.getBoundingClientRect().width)))"""
     ok(pg.evaluate(f"{ICON}('btnMute')") == ["#i-sound:12"] and pg.evaluate(f"{ICON}('btnSettings')") == ["#i-gear:13"],
        f"Mute shows the speaker, Settings the gear: {pg.evaluate(f'{ICON}(\"btnMute\")')} {pg.evaluate(f'{ICON}(\"btnSettings\")')}")
+    looks = pg.evaluate("""[...document.querySelectorAll('.icbtn svg.bi')].map(s => { const c = getComputedStyle(s);
+               return c.backgroundColor + '|' + c.borderTopWidth; })""")
+    ok(set(looks) == {"rgba(0, 0, 0, 0)|0px"}, f"button icons have no background or border of their own (they sit on the button's colour): {set(looks)}")
     pg.evaluate("video.pause()"); pg.wait_for_timeout(100)
     pw1 = pg.evaluate("document.getElementById('btnPlay').getBoundingClientRect().width"); i1 = pg.evaluate(f"{ICON}('btnPlay')"); t1 = pg.inner_text("#btnPlay")
     pg.click("#btnMute"); pg.wait_for_timeout(100); im = pg.evaluate(f"{ICON}('btnMute')")
