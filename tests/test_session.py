@@ -1,4 +1,5 @@
-"""End-to-end test of lolrec's Session against a mock Live Client API + fake OBS (no League/OBS needed)."""
+"""End-to-end test of lolrec's Session against a mock Live Client API and the real recorder filming a generated picture
+(no League needed)."""
 import http.server
 import json
 import shutil
@@ -65,25 +66,8 @@ class H(http.server.BaseHTTPRequestHandler):
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 29990), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
-# ---- fake OBS (records nothing; hands over a real tiny video)
 import lolrec.session as S
-FAKE = {}
-class FakeObs:
-    def __init__(self, **kw): pass
-    def start(self):
-        FAKE["rec_start"] = time.monotonic()
-        FAKE["wall_start"] = time.time()
-        return FAKE["rec_start"]
-    def record_dir(self): return str(PROJ / "obsout")
-    def stop(self):
-        src = fake_recording("session", ["-f", "lavfi", "-i", "testsrc=size=320x180:rate=10:duration=20",
-                             "-f", "lavfi", "-i", "sine=duration=20", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"])
-        out = PROJ / "obsout"; out.mkdir(exist_ok=True)
-        f = out / "rec.mkv"
-        shutil.copyfile(src, f)
-        return str(f)
-    def close(self): pass
-S.ObsController = FakeObs
+from lolrec.capture import Capture
 
 from lolrec.config import load_config
 from lolrec.liveclient import LiveClient
@@ -92,7 +76,9 @@ cfg.update(library_dir=str(PROJ / "games"), live_client_url="http://127.0.0.1:29
            post_game_max_seconds=60, poll_interval=0.5)
 lc = LiveClient(cfg["live_client_url"])
 stats = lc.game_stats()
-_o = FakeObs(); _t = _o.start(); _w0 = time.time(); S.Session(cfg, lc, _o, _t).run(stats); _el = time.time() - T0 - 0.0
+cap = Capture(cfg, PROJ / "games" / ".recording" / "t1"); cap.start()
+assert cap.wait_for_picture(20), "the recorder produced no picture"
+S.Session(cfg, lc, cap).run(stats); _el = time.time() - T0 - 0.0
 print('session returned', round(_el, 1), 's after start; the game closed at', API_DOWN_AT)
 assert API_DOWN_AT - 0.5 <= _el <= API_DOWN_AT + 2.5, _el  # stops right after Continue, not 60 s later and not early
 
@@ -100,10 +86,9 @@ assert API_DOWN_AT - 0.5 <= _el <= API_DOWN_AT + 2.5, _el  # stops right after C
 g = json.loads(next((PROJ / "games").glob("*/game.json")).read_text())
 print("status:", g["status"], "| result:", g["result"], "| duration:", g["duration"])
 print("me:", g["me"]["index"], "| video:", g["video"])
-expected_offset = T0 - FAKE["wall_start"]   # game time 0 happened this many seconds after recording start... (negative)
-expected_offset = FAKE["wall_start"] - T0 and (FAKE["wall_start"] - T0) * -1
-# video time of game t = t + offset, recording started (wall_start - T0) seconds into the game => offset = -(wall_start - T0)
-print("expected offset ~", round(-(FAKE["wall_start"] - T0), 3))
+wall_start = time.time() - (time.monotonic() - cap.rec_start)    # wall-clock time of the video's first picture
+# video time of game t = t + offset; the recording started (wall_start - T0) seconds into the game => offset = -(wall_start - T0)
+print("expected offset ~", round(-(wall_start - T0), 3))
 for m in g["markers"]:
     print(f'{m["t"]:5.1f} {m["type"]:16} {m["label"]:32} tier={m.get("tier")}')
 types = [m["type"] for m in g["markers"]]
@@ -113,6 +98,8 @@ assert len(multi) == 1 and multi[0]["tier"] == 5 and multi[0]["label"].endswith(
 assert types.count("kill") == 5, types
 assert types.count("death") == 1 and types.count("assist") == 1
 assert types.count("multikill_other") == 1  # En1 double
-assert abs(g["video"]["offset"] - (-(FAKE["wall_start"] - T0))) < 1.0
-assert g["video"]["file"] == "video.mp4", g["video"]  # mkv remuxed
+assert abs(g["video"]["offset"] - (-(wall_start - T0))) < 0.5, (g["video"]["offset"], -(wall_start - T0))
+# (the game clock starts with this script; the recorder starts a little later, seconds later when the PC is busy)
+assert g["video"]["file"] == "video.mp4" and g["video"]["duration"] > API_DOWN_AT - 9, g["video"]
+assert not (PROJ / "games" / ".recording" / "t1").exists(), "the recorder's working folder is cleaned up"
 print("SESSION TEST OK")

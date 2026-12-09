@@ -4,12 +4,17 @@ from __future__ import annotations
 import copy
 import json
 import os
+import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+FROZEN = bool(getattr(sys, "frozen", False))   # the packaged lolrec.exe (see build.py), not "py app.pyw"
+# The folder holding config.json, games/, cache/ and logs/: next to lolrec.exe when packaged (portable).
+ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
+# Read-only files that ship inside the package (web/, ffmpeg.exe); in a normal checkout they are in ROOT.
+BUNDLE = Path(getattr(sys, "_MEIPASS", ROOT))
 CONFIG_PATH = ROOT / "config.json"
 
-CONFIG_VERSION = 3   # bump when a default changes in a way that existing config files must pick up
+CONFIG_VERSION = 4   # bump when a default changes in a way that existing config files must pick up
 
 DEFAULTS = {
     # Where recordings + game data are stored (relative paths are relative to the project folder).
@@ -22,8 +27,13 @@ DEFAULTS = {
     "max_total_gb": 0,
     # League's local Live Client Data API.
     "live_client_url": "https://127.0.0.1:2999",
-    # OBS WebSocket (OBS 28+: Tools -> WebSocket Server Settings).
-    "obs": {"host": "localhost", "port": 4455, "password": ""},
+    # The built-in recorder films League's window (always at the loading screen, every game mode).
+    "video_fps": 60,
+    "video_height": 1080,          # a taller game window is scaled down to this (the shape stays the same)
+    "video_bitrate_mbps": 10,      # picture quality vs. file size (about 4.5 GB per hour at 10)
+    "record_audio": True,          # also record what you hear (the default speakers: game sound and voice chat)
+    # Start lolrec in the background when you sign in to Windows (the Windows start-up list is kept in sync with this).
+    "start_with_windows": True,
     "poll_interval": 1.0,
     # Give up if a game process is running but the game never starts (seconds).
     "loading_timeout_seconds": 900,
@@ -37,8 +47,6 @@ DEFAULTS = {
     "multikill_window": 10.0,
     # Nudge video/event sync (seconds). Positive = markers land later in the video.
     "sync_adjust_seconds": 0.0,
-    # If OBS records .mkv, convert to .mp4 afterwards so browsers can play it.
-    "remux_mkv_to_mp4": True,
     # When you click a marker, start playback this many seconds before it.
     "seek_lead_seconds": 3,
     # Where champion icons come from (Riot's public Data Dragon). They are downloaded once and cached
@@ -86,6 +94,9 @@ def _migrate() -> None:
     # v3: recording always starts on the loading screen and every game mode is recorded - no longer settings
     raw.pop("start_on_loading_screen", None)
     raw.pop("record_modes", None)
+    # v4: lolrec records by itself - OBS is no longer used, so its settings go
+    for k in ("obs", "obs_autostart", "obs_path", "remux_mkv_to_mp4"):
+        raw.pop(k, None)
     raw["config_version"] = CONFIG_VERSION
     tmp = CONFIG_PATH.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")

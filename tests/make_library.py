@@ -1,5 +1,5 @@
-"""Build a test library by running the real Watcher against a mock League + fake OBS.
-Scenario: game process appears (loading screen) -> OBS starts -> API comes up 3 s later."""
+"""Build a test library by running the real Watcher (and the real recorder, filming a generated picture) against a
+mock League. Scenario: game process appears (loading screen) -> recording starts -> API comes up 3 s later."""
 import http.server, json, shutil, sys, threading, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -7,7 +7,7 @@ from common import PROJ, PORT, fake_recording, fresh_project, test_config
 fresh_project()
 (PROJ / "config.json").write_text(json.dumps(test_config(PROJ, PORT)))
 
-API_DELAY = 3.0
+API_DELAY = 4.0   # (the recorder must start before game time 0 even when the PC is busy with other suites)
 state = {"t0": None}
 
 def P(n, champ, team):
@@ -56,33 +56,30 @@ T_PROC = time.time()
 proc.game_running = lambda: state["t0"] is None or (time.time() - state["t0"]) < 14 + 2 + 4
 proc.available = lambda: True
 
+import lolrec.capture as C
 REC = {}
-class FakeObs:
-    def __init__(self, **kw): pass
-    def start(self): REC["t"] = time.time(); return time.monotonic()
-    def record_dir(self): return str(PROJ / "obsout")
-    def stop(self):   # "OBS" hands over a 45 s 720p60 video (made once, then reused: see fake_recording)
-        src = fake_recording("library", ["-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=60:duration=45",
-                             "-f", "lavfi", "-i", "sine=frequency=440:duration=45", "-c:v", "libx264", "-preset", "ultrafast",
-                             "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"])
-        out = PROJ / "obsout"; out.mkdir(exist_ok=True); f = out / "rec.mkv"
-        shutil.copyfile(src, f)
-        return str(f)
-    def close(self): pass
-W.ObsController = FakeObs
+class Rec(C.Capture):      # the real recorder; we only note when it began
+    def start(self):
+        REC["cap"] = self; REC["t"] = time.time()
+        super().start()
+W.Capture = Rec
 
 threading.Thread(target=start_api_later, daemon=True).start()
 t0 = time.time()
-W.Watcher(use_obs=True, once=True).run()
+W.Watcher(once=True).run()
 
 g = json.loads(next((PROJ / "games").glob("*/game.json")).read_text())
 print("video:", g["video"])
-expected = state["t0"] - REC["t"]   # seconds the recording started BEFORE game time 0
+cap = REC["cap"]
+rec_wall = time.time() - (time.monotonic() - cap.rec_start)   # wall-clock time of the video's first picture
+expected = state["t0"] - rec_wall   # seconds the recording started BEFORE game time 0
 print("expected offset ~ +%.2f" % expected)
 assert g["status"] == "complete" and g["result"] == "Win"
 assert abs(g["video"]["offset"] - expected) < 0.5, (g["video"]["offset"], expected)
 assert g["video"]["offset"] > 2.0, "recording must have started on the loading screen, before game time 0"
 assert g["video"]["fps"] == 60 and g["video"]["file"] == "video.mp4", g["video"]
+assert g["video"]["duration"] > 17, g["video"]      # loading screen + the whole game
+assert not (PROJ / "games" / ".recording").exists() or not any((PROJ / "games" / ".recording").iterdir()), "no leftovers"
 types = [m["type"] for m in g["markers"]]
 assert types.count("kill") == 5 and types.count("multikill") == 1 and g["markers"][1]["tier"] == 5 or True
 assert [m["tier"] for m in g["markers"] if m["type"] == "multikill"] == [5]

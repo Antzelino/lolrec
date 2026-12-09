@@ -49,12 +49,14 @@ ok("record_modes" not in st and "start_on_loading_screen" not in st and "psutil"
 ok(requests.get(B + "/api/config").json()["seekLead"] == 3, "jump-back default is 3 s")
 # an older config.json (v2) that still has the removed settings is cleaned up automatically, other values kept
 cf = PROJ / "config.json"; old_cfg = json.loads(cf.read_text(encoding="utf-8"))
-cf.write_text(json.dumps({**old_cfg, "config_version": 2, "start_on_loading_screen": False, "record_modes": ["ARAM"], "clip_before_seconds": 4}), encoding="utf-8")
+cf.write_text(json.dumps({**old_cfg, "config_version": 2, "start_on_loading_screen": False, "record_modes": ["ARAM"], "clip_before_seconds": 4,
+                                 "obs": {"host": "localhost", "port": 4455, "password": "secret"}, "obs_autostart": True, "remux_mkv_to_mp4": True}), encoding="utf-8")
 requests.get(B + "/api/settings")
 new_cfg = json.loads(cf.read_text(encoding="utf-8"))
-ok(new_cfg["config_version"] == 3 and "start_on_loading_screen" not in new_cfg and "record_modes" not in new_cfg
+ok(new_cfg["config_version"] == 4 and "start_on_loading_screen" not in new_cfg and "record_modes" not in new_cfg
+   and not {"obs", "obs_autostart", "remux_mkv_to_mp4"} & set(new_cfg)
    and new_cfg["clip_before_seconds"] == 4 and new_cfg["library_dir"] == old_cfg["library_dir"],
-   "old config.json: the removed Recording settings are dropped, everything else is kept")
+   "old config.json: the removed settings (Recording, OBS) are dropped, everything else is kept")
 cf.write_text(json.dumps(old_cfg), encoding="utf-8")
 
 # --- retention (no keep: oldest first, newest always safe)
@@ -79,11 +81,9 @@ requests.post(B + "/api/settings", headers=H, json={"max_games": 0, "max_total_g
 r = requests.post(B + "/api/settings", headers=H, json={"library_dir": UNWRITABLE})
 ok(r.status_code == 400 and "cannot write" in r.json()["error"], f"unwritable folder rejected: {r.json()}")
 r = requests.post(B + "/api/settings", headers=H, json={"max_games": -3}); ok(r.status_code == 400, "negative limit rejected")
-r = requests.post(B + "/api/settings", headers=H, json={"obs": {"port": 99999}}); ok(r.status_code == 400, "bad OBS port rejected")
-r = requests.post(B + "/api/settings", headers=H, json={"obs": {"password": "s3cret"}}).json()
-ok(r["obs"]["hasPassword"] is True and "s3cret" not in json.dumps(r), "OBS password is stored but never sent back")
-r = requests.post(B + "/api/settings/test-obs", headers=H, json={"host": "127.0.0.1", "port": 45999}).json()
-ok(r["ok"] is False and "OBS" in r["message"], f"OBS test reports a clear failure: {r['message'][:90]}")
+r = requests.post(B + "/api/settings", headers=H, json={"start_with_windows": "yes"}); ok(r.status_code == 400, "a non-boolean start_with_windows is rejected")
+r = requests.post(B + "/api/settings/test-obs", headers=H, json={}); ok(r.status_code == 404, "the OBS test endpoint is gone")
+ok("obs" not in requests.get(B + "/api/settings").json(), "the settings no longer mention OBS")
 cfgfile = json.loads((PROJ / "config.json").read_text())
 ok(cfgfile["library_dir"].endswith("games") and cfgfile["live_client_url"].endswith("29991"), "config.json keeps unrelated settings after saves")
 r = requests.post(B + "/api/games/%s/reveal" % newest, headers=H)

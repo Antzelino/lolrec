@@ -1,4 +1,4 @@
-import sys
+import shutil, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import PROJ, fresh_project
@@ -19,23 +19,33 @@ class H(http.server.BaseHTTPRequestHandler):
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 29994), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 made = []; starts = []
-class FakeObs:
-    def __init__(self, **kw): pass
-    def start(self): starts.append(1); return time.monotonic()
+class FakeCapture:
+    """Stands in for the recorder: 'records' a file, remembers whether it was kept or discarded."""
+    def __init__(self, cfg, workdir, **kw):
+        self.dir = Path(workdir); self.file = None; self.problem = None; self.audio_problem = None; self.discarded = False
+    @property
+    def rec_start(self): return self._t0
+    def start(self): starts.append(1); self._t0 = time.monotonic()
+    def trouble(self, s): return None
     def stop(self):
-        f = PROJ / f"edge_{len(made)}.mkv"; f.write_bytes(b"x" * 1000); made.append(f); return str(f)
-    def close(self): pass
-W.ObsController = FakeObs
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.file = self.dir / "video.mp4"; self.file.write_bytes(b"x" * 1000); made.append(self); return self.file
+    def discard(self):
+        self.discarded = True; shutil.rmtree(self.dir, ignore_errors=True)
+W.Capture = FakeCapture
 cfg = load_config(); cfg["live_client_url"] = "http://127.0.0.1:29994"
-lc = LiveClient(cfg["live_client_url"]); w = W.Watcher(use_obs=True)
+lc = LiveClient(cfg["live_client_url"]); w = W.Watcher()
 def ok(c, m): print(("PASS " if c else "FAIL ") + m); assert c, m
 
 MODE["replay"] = True
-ok(w._record_one(cfg, lc, {"gameMode": "ARAM", "gameTime": 5}, False) is None and not made[-1].exists(), "a replay is not kept (OBS recording stopped and file removed)")
+caps = []
+_orig = W.Capture
+W.Capture = lambda *a, **k: caps.append(_orig(*a, **k)) or caps[-1]
+ok(w._record_one(cfg, lc, {"gameMode": "ARAM", "gameTime": 5}, False) is None and caps[-1].discarded, "a replay is not kept (the recording is thrown away)")
 MODE["replay"] = False
 # every game mode is recorded - even if an old config.json still lists record_modes (no longer a setting)
 class FakeSession:
-    def __init__(self, *a): self.stats = None
+    def __init__(self, *a, **k): self.stats = None
     def run(self, stats): self.stats = stats
 real_session, W.Session = W.Session, FakeSession
 r = w._record_one(dict(cfg, record_modes=["ARAM"]), lc, {"gameMode": "CLASSIC", "gameTime": 5}, False)
@@ -45,6 +55,18 @@ proc.available = lambda: True; proc.game_running = lambda: False
 cfg3 = dict(cfg, loading_timeout_seconds=30)
 dead = LiveClient("http://127.0.0.1:29993")
 t = time.time(); r = w._record_one(cfg3, dead, None, True)
-ok(r is None and not made[-1].exists() and time.time() - t < 12, f"process vanished before the game started -> discarded after {time.time()-t:.1f}s")
-ok(len(starts) == 3, "each of the three cases started an OBS recording")
+ok(r is None and caps[-1].discarded and time.time() - t < 12, f"process vanished before the game started -> discarded after {time.time()-t:.1f}s")
+ok(len(starts) == 3, "each of the three cases started a recording")
+# quitting lolrec in the middle of a game: the recorder stops quickly and saves the game as far as it got
+import threading
+stop = threading.Event()
+w2 = W.Watcher(stop=stop)
+res = {}
+th = threading.Thread(target=lambda: res.setdefault("s", w2._record_one(cfg, lc, {"gameMode": "ARAM", "gameTime": 5}, False)))
+th.start(); time.sleep(2.5)
+t = time.time(); stop.set(); th.join(15)
+s = res.get("s")
+saved = json.loads((s.folder / "game.json").read_text(encoding="utf-8")) if s and s.folder else {}
+ok(not th.is_alive() and time.time() - t < 5 and saved.get("status") == "complete" and saved.get("video"),
+   f"quit during a game: stopped in {time.time() - t:.1f} s, game saved with its video")
 print("EDGE TESTS OK")

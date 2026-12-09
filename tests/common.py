@@ -30,6 +30,13 @@ DESKTOP_LOG = WORK / ("desktop.log" if SLOT == 0 else f"desktop{SLOT}.log")  # w
 SHOTS = WORK / "shots"                              # screenshots the tests take (look at them!)
 for d in (WORK, SHOTS):
     d.mkdir(exist_ok=True)
+# Whatever a test starts (the recorder, the viewer, the whole app) must not touch this PC: it never looks at the real
+# running programs (League may be open while the tests run), and Explorer / clipboard / browser / notifications /
+# the Windows start-up list are only written to the desktop log; the recorder never films this PC's screen (see below). Set here so it also holds when a test
+# script is run by hand; child processes inherit it.
+os.environ.setdefault("LOLREC_TEST_NO_PROC", "1")
+os.environ.setdefault("LOLREC_TEST_CAPTURE", "fake")    # the recorder films a generated picture, not a League window
+os.environ.setdefault("LOLREC_TEST_DESKTOP_LOG", str(DESKTOP_LOG))
 # A folder that can never be created, on any OS: its "parent" is a regular file. (Do not use /proc/...: on Windows that
 # just means C:\proc\..., which is writable and would litter the user's drive.)
 _nf = WORK / "not-a-folder"
@@ -44,6 +51,8 @@ DDRAGON_PORT = 29992
 
 def ffmpeg() -> str:
     """The ffmpeg the app itself uses (bundled via imageio-ffmpeg), else whatever is on PATH."""
+    if os.environ.get("LOLREC_FFMPEG"):
+        return os.environ["LOLREC_FFMPEG"]
     try:
         import imageio_ffmpeg
         return imageio_ffmpeg.get_ffmpeg_exe()
@@ -52,7 +61,7 @@ def ffmpeg() -> str:
 
 
 def fake_recording(name: str, args: list) -> Path:
-    """A test video made by ffmpeg (what fake OBS 'recorded'). Encoding one takes seconds, so it is made once and kept in
+    """A test video made by ffmpeg (for tests that need a finished video file). Encoding one takes seconds, so it is made once and kept in
     tests/.work/fakevideo; the file name includes a hash of the ffmpeg arguments, so changing them makes a new one."""
     import hashlib
     d = WORK / "fakevideo"; d.mkdir(exist_ok=True)
@@ -64,7 +73,7 @@ def fake_recording(name: str, args: list) -> Path:
     return f
 
 
-_IGNORE = shutil.ignore_patterns("__pycache__", "games", "cache", "config.json", "tests", ".git", "*.zip")
+_IGNORE = shutil.ignore_patterns("__pycache__", "games", "cache", "logs", "config.json", "tests", ".git", "*.zip", "build", "dist")
 
 
 def fresh_project():
@@ -76,13 +85,12 @@ def fresh_project():
 
 
 def test_config(proj: Path, port: int) -> dict:
-    """config.json of a test project: its own games folder, mock League / Data Dragon, never the real OBS."""
+    """config.json of a test project: its own games folder, mock League / Data Dragon, no real recording."""
     return {
         "library_dir": str(proj / "games"), "live_client_url": "http://127.0.0.1:29991",
         "post_game_max_seconds": 2, "poll_interval": 0.5, "loading_timeout_seconds": 30,
         "viewer": {"port": port, "open_browser": False}, "ddragon_url": f"http://127.0.0.1:{DDRAGON_PORT}",
-        # never the real OBS on this PC (localhost:4455): nothing listens on this port, so "Test OBS" must say Failed
-        "obs": {"host": "127.0.0.1", "port": 29989, "password": ""}}
+        "start_with_windows": False}
 
 
 def project_from_library(slot: int, library: Path) -> Path:

@@ -1,0 +1,232 @@
+"""The sound of one program (and the programs it starts), nothing else: Windows' "process loopback" (Windows 10 version 2004
+and newer). Only ctypes - there is no ready-made Python package for it, so the few COM calls are made by hand.
+
+    s = ProcessSound(pid)
+    s.start(on_data)     # raises OSError if Windows cannot do it; then calls on_data(bytes) from its own thread:
+                         # 16-bit stereo 48000 Hz, only while the program plays something (Windows sends nothing in silence)
+    s.stop()
+
+The steps (all of them are COM interfaces, called through their function tables):
+  ActivateAudioInterfaceAsync("VAD\\Process_Loopback", target = this program)  ->  an IAudioClient
+  IAudioClient.Initialize(shared, loopback, 48000 Hz 16-bit stereo)  ->  GetService  ->  an IAudioCaptureClient
+  then GetBuffer / ReleaseBuffer whenever Windows signals that sound is waiting."""
+from __future__ import annotations
+
+import ctypes
+import sys
+import threading
+import uuid
+from ctypes import POINTER, byref, c_long, c_uint32, c_ulong, c_ushort, c_void_p, wintypes
+
+RATE, CHANNELS, BYTES_PER_FRAME = 48000, 2, 4
+
+S_OK, E_NOINTERFACE = 0, -2147467262
+_LOOPBACK, _EVENTCALLBACK = 0x00020000, 0x00040000
+_AUTOCONVERT, _SRC_QUALITY = 0x80000000, 0x08000000   # Windows converts to our format if the program's own differs
+_BUFFER_SILENT = 0x2
+
+
+class GUID(ctypes.Structure):
+    _fields_ = [("bytes", ctypes.c_ubyte * 16)]
+
+
+def _guid(text: str) -> GUID:
+    g = GUID()
+    ctypes.memmove(byref(g), uuid.UUID(text).bytes_le, 16)
+    return g
+
+
+IID_IUnknown = _guid("00000000-0000-0000-C000-000000000046")
+IID_IAgileObject = _guid("94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90")
+IID_CompletionHandler = _guid("41d949ab-9862-444a-80f6-c261334da5eb")
+IID_IAudioClient = _guid("1cb9ad4c-dbfa-4c32-b178-c2f568a703b2")
+IID_IAudioCaptureClient = _guid("c8adbd64-e71e-48a0-a4de-185c395cd317")
+
+
+def _same(a, b) -> bool:
+    return bytes(a.bytes) == bytes(b.bytes)
+
+
+class _Blob(ctypes.Structure):
+    _fields_ = [("cbSize", c_ulong), ("pBlobData", c_void_p)]
+
+
+class _PropVariant(ctypes.Structure):          # a PROPVARIANT holding a BLOB (VT_BLOB = 65)
+    _fields_ = [("vt", c_ushort), ("r1", c_ushort), ("r2", c_ushort), ("r3", c_ushort), ("blob", _Blob)]
+
+
+class _ActivationParams(ctypes.Structure):     # AUDIOCLIENT_ACTIVATION_PARAMS, process loopback
+    _fields_ = [("ActivationType", c_ulong),   # 1 = PROCESS_LOOPBACK
+                ("TargetProcessId", c_ulong),
+                ("ProcessLoopbackMode", c_ulong)]   # 0 = include the program and what it starts
+
+
+class _WaveFormat(ctypes.Structure):
+    _fields_ = [("wFormatTag", c_ushort), ("nChannels", c_ushort), ("nSamplesPerSec", c_ulong),
+                ("nAvgBytesPerSec", c_ulong), ("nBlockAlign", c_ushort), ("wBitsPerSample", c_ushort), ("cbSize", c_ushort)]
+
+
+def _call(obj, index, *argtypes_and_args):
+    """Call method number `index` of the COM object `obj` (a pointer to a pointer to a function table)."""
+    argtypes = [t for t, _ in argtypes_and_args]
+    args = [a for _, a in argtypes_and_args]
+    table = ctypes.cast(obj, POINTER(c_void_p))[0]
+    fn = ctypes.cast(table, POINTER(c_void_p))[index]
+    return ctypes.WINFUNCTYPE(c_long, c_void_p, *argtypes)(fn)(obj, *args)
+
+
+def _check(hr: int, what: str) -> None:
+    if hr < 0:
+        raise OSError(f"{what} failed (Windows error 0x{hr & 0xFFFFFFFF:08X})")
+
+
+def _release(obj) -> None:
+    if obj:
+        try:
+            table = ctypes.cast(obj, POINTER(c_void_p))[0]
+            fn = ctypes.cast(table, POINTER(c_void_p))[2]
+            ctypes.WINFUNCTYPE(c_ulong, c_void_p)(fn)(obj)
+        except Exception:
+            pass
+
+
+class _Handler:
+    """Our side of IActivateAudioInterfaceCompletionHandler: Windows calls ActivateCompleted when the audio client is ready.
+    It must also answer "are you free-threaded" (IAgileObject), or Windows refuses to call it."""
+
+    def __init__(self):
+        self.done = threading.Event()
+        QI = ctypes.WINFUNCTYPE(c_long, c_void_p, POINTER(GUID), POINTER(c_void_p))
+        REF = ctypes.WINFUNCTYPE(c_ulong, c_void_p)
+        DONE = ctypes.WINFUNCTYPE(c_long, c_void_p, c_void_p)
+        self._fns = (QI(self._query), REF(lambda _: 1), REF(lambda _: 1), DONE(self._completed))
+        self._table = (c_void_p * 4)(*[ctypes.cast(f, c_void_p) for f in self._fns])
+        self._object = c_void_p(ctypes.addressof(self._table))     # a COM object is a pointer to its function table
+        self.pointer = ctypes.addressof(self._object)
+
+    def _query(self, this, iid, out):
+        g = iid.contents
+        if _same(g, IID_IUnknown) or _same(g, IID_IAgileObject) or _same(g, IID_CompletionHandler):
+            out[0] = this
+            return S_OK
+        out[0] = None
+        return E_NOINTERFACE
+
+    def _completed(self, this, operation):
+        self.done.set()
+        return S_OK
+
+
+class ProcessSound:
+    def __init__(self, pid: int):
+        self.pid = int(pid)
+        self._stop = threading.Event()
+        self._thread = None
+        self._opened = threading.Event()
+        self._error = None
+
+    def start(self, on_data, timeout: float = 10.0) -> None:
+        if sys.platform != "win32":
+            raise OSError("only on Windows")
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        h = kernel32.OpenProcess(0x1000, False, self.pid)       # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            raise OSError(f"the program (process {self.pid}) is not running")   # (Windows itself would just send silence)
+        kernel32.CloseHandle(h)
+        self._thread = threading.Thread(target=self._run, args=(on_data,), name="process-sound", daemon=True)
+        self._thread.start()
+        if not self._opened.wait(timeout):
+            self._stop.set()
+            raise OSError("Windows did not answer in time")
+        if self._error:
+            raise self._error
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(5)
+
+    # ---- the thread: open, then read until stopped
+
+    def _run(self, on_data) -> None:
+        ole32 = ctypes.WinDLL("ole32")
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateEventW.restype = wintypes.HANDLE
+        kernel32.CreateEventW.argtypes = [c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        ole32.CoInitializeEx.argtypes = [c_void_p, wintypes.DWORD]
+        ole32.CoInitializeEx(None, 0)                 # COINIT_MULTITHREADED
+        client = capture = event = None
+        try:
+            try:
+                client = self._activate()
+                event = kernel32.CreateEventW(None, False, False, None)
+                fmt = _WaveFormat(1, CHANNELS, RATE, RATE * BYTES_PER_FRAME, BYTES_PER_FRAME, 16, 0)
+                _check(_call(client, 3, (c_long, 0), (c_ulong, _LOOPBACK | _EVENTCALLBACK | _AUTOCONVERT | _SRC_QUALITY),
+                             (ctypes.c_longlong, 2_000_000), (ctypes.c_longlong, 0), (POINTER(_WaveFormat), byref(fmt)),
+                             (c_void_p, None)), "setting up the sound capture")
+                _check(_call(client, 13, (wintypes.HANDLE, event)), "setting up the sound capture")
+                out = c_void_p()
+                _check(_call(client, 14, (POINTER(GUID), byref(IID_IAudioCaptureClient)), (POINTER(c_void_p), byref(out))),
+                       "setting up the sound capture")
+                capture = out
+                _check(_call(client, 10), "starting the sound capture")
+            except OSError as e:
+                self._error = e
+                return
+            finally:
+                self._opened.set()
+            while not self._stop.is_set():
+                kernel32.WaitForSingleObject(event, 50)
+                while not self._stop.is_set():
+                    n = c_uint32()
+                    if _call(capture, 5, (POINTER(c_uint32), byref(n))) < 0 or n.value == 0:
+                        break
+                    data, frames, flags = c_void_p(), c_uint32(), c_ulong()
+                    if _call(capture, 3, (POINTER(c_void_p), byref(data)), (POINTER(c_uint32), byref(frames)),
+                             (POINTER(c_ulong), byref(flags)), (c_void_p, None), (c_void_p, None)) < 0:
+                        break
+                    size = frames.value * BYTES_PER_FRAME
+                    chunk = bytes(size) if flags.value & _BUFFER_SILENT or not data.value else ctypes.string_at(data.value, size)
+                    _call(capture, 4, (c_uint32, frames.value))
+                    if chunk:
+                        on_data(chunk)
+        finally:
+            if client:
+                _call(client, 11)                       # Stop
+            _release(capture)
+            _release(client)
+            if event:
+                kernel32.CloseHandle(event)
+            ole32.CoUninitialize()
+
+    def _activate(self):
+        """The IAudioClient that hears only this program."""
+        mmdevapi = ctypes.WinDLL("mmdevapi")
+        mmdevapi.ActivateAudioInterfaceAsync.restype = c_long
+        mmdevapi.ActivateAudioInterfaceAsync.argtypes = [wintypes.LPCWSTR, POINTER(GUID), POINTER(_PropVariant), c_void_p,
+                                                         POINTER(c_void_p)]
+        params = _ActivationParams(1, self.pid, 0)
+        prop = _PropVariant(65, 0, 0, 0, _Blob(ctypes.sizeof(params), ctypes.cast(byref(params), c_void_p)))
+        handler = _Handler()
+        operation = c_void_p()
+        _check(mmdevapi.ActivateAudioInterfaceAsync("VAD\\Process_Loopback", byref(IID_IAudioClient), byref(prop),
+                                                    handler.pointer, byref(operation)), "asking Windows for the program's sound")
+        try:
+            if not handler.done.wait(10):
+                raise OSError("Windows did not answer in time")
+            result, unknown = c_long(), c_void_p()
+            _check(_call(operation, 3, (POINTER(c_long), byref(result)), (POINTER(c_void_p), byref(unknown))),
+                   "asking Windows for the program's sound")
+            _check(result.value, "getting the program's sound (is the program running, and Windows 10 version 2004 or newer?)")
+            client = c_void_p()
+            hr = _call(unknown, 0, (POINTER(GUID), byref(IID_IAudioClient)), (POINTER(c_void_p), byref(client)))
+            _release(unknown)
+            _check(hr, "getting the program's sound")
+            return client
+        finally:
+            _release(operation)

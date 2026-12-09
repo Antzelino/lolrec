@@ -1,9 +1,12 @@
 """Locate ffmpeg, probe videos, run ffmpeg with progress reporting."""
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
+
+from .config import BUNDLE, FROZEN
 
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # no flashing console windows on Windows
 _cached = None
@@ -13,17 +16,23 @@ _PROGRESS_KEYS = {"frame", "fps", "bitrate", "total_size", "dup_frames", "drop_f
 
 
 def find_ffmpeg():
-    """System ffmpeg if present, otherwise the one bundled with the imageio-ffmpeg package."""
+    """The ffmpeg inside the packaged lolrec.exe; else the one of the imageio-ffmpeg package (a recent one: recording
+    needs it); else one on PATH."""
     global _cached
     if _cached:
         return _cached
-    path = shutil.which("ffmpeg")
-    if not path:
+    packaged = BUNDLE / "ffmpeg.exe"
+    own = os.environ.get("LOLREC_FFMPEG")      # a particular ffmpeg.exe (trying a new build of it)
+    if own and os.path.isfile(own):
+        path = own
+    elif FROZEN and packaged.is_file():
+        path = str(packaged)
+    else:
         try:
             import imageio_ffmpeg
             path = imageio_ffmpeg.get_ffmpeg_exe()
         except Exception:
-            path = None
+            path = shutil.which("ffmpeg")
     _cached = path
     return path
 
@@ -54,7 +63,7 @@ def run_ffmpeg(args, total_seconds=None, on_progress=None) -> None:
     """Run ffmpeg; call on_progress(0..1) while it encodes. Raises RuntimeError with ffmpeg's message."""
     ff = find_ffmpeg()
     if not ff:
-        raise RuntimeError("ffmpeg was not found - run setup.bat again (it installs a copy automatically).")
+        raise RuntimeError("ffmpeg was not found - restart lolrec (Quit in its tray menu, then start it again): it installs a copy automatically.")
     cmd = [ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-progress", "pipe:1", "-nostats", *args]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          errors="replace", creationflags=_NOWIN)

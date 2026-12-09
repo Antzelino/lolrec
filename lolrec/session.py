@@ -1,4 +1,4 @@
-"""Logs one game's events while OBS (already recording) captures the video.
+"""Logs one game's events while the built-in recorder (lolrec/capture.py, already filming) captures the video.
 
 Result: <library>/<timestamp>_<champion>/game.json + video.mp4
 """
@@ -6,16 +6,15 @@ from __future__ import annotations
 
 import shutil
 import statistics
-import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
 
-from . import proc
+from . import proc, status
 from .analyzers import ANALYSIS_VERSION, run_all
-from .ffmpegutil import find_ffmpeg, probe
+from .capture import Capture
+from .ffmpegutil import probe
 from .names import game_mode_name
-from .obs import ObsController, ObsError, newest_file, wait_for_file
 from .util import log, norm, write_json_atomic
 
 
@@ -24,17 +23,19 @@ def _safe(s) -> str:
 
 
 class Session:
-    def __init__(self, cfg: dict, lc, obs: ObsController = None, rec_start: float = None):
-        """obs/rec_start: an OBS controller that is already recording, and time.monotonic() at its start."""
+    def __init__(self, cfg: dict, lc, capture: Capture = None, stop=None):
+        """capture: the recorder that is already filming this game (None = events only, no video).
+        stop: a threading.Event; when it is set (lolrec is quitting) the game is saved as far as it was recorded."""
         self.cfg = cfg
+        self.stop = stop
         self.lc = lc
-        self.obs = obs
-        self.rec_start = rec_start
+        self.capture = capture
         self.players: list = []
         self.me: dict = {"index": None, "aliases": []}
         self.events: list = []
         self.seen: set = set()
-        self.samples: list = []   # (seconds since recording start) - (game time), one per poll
+        self._warned = False
+        self.samples: list = []   # (clock time of a poll) - (game time at that poll), one per poll; the video's start comes off later
         self.game_time = 0.0
         self.result = None
         self.folder: Path = None
@@ -107,6 +108,7 @@ class Session:
             "video": None, "markers": [],
         }
         log(f"Game detected: {self._my_champion() or '?'} ({game_mode_name(first_stats.get('gameMode'))}).")
+        status.set_state("recording", self._my_champion(), game_mode_name(first_stats.get("gameMode")))
 
         interrupted = False
         try:
@@ -132,6 +134,9 @@ class Session:
         proc_seen = False   # only trust "the process is gone" if we have actually seen that process during this game
         last_proc = 0.0
         while True:
+            if self.stop is not None and self.stop.is_set():
+                log("lolrec is closing - saving the game as far as it was recorded.")
+                return
             t0 = time.monotonic()
             try:
                 stats = self.lc.game_stats()
@@ -140,8 +145,8 @@ class Session:
                 last_ok = time.monotonic()
                 misses = 0
                 self.game_time = float(stats.get("gameTime", self.game_time))
-                if self.rec_start is not None and ended_at is None:
-                    self.samples.append(((t0 + t1) / 2 - self.rec_start) - self.game_time)
+                if self.capture is not None and ended_at is None:
+                    self.samples.append((t0 + t1) / 2 - self.game_time)
                 for e in evs:
                     eid = e.get("EventID")
                     if eid in self.seen:
@@ -158,6 +163,14 @@ class Session:
                     misses += 1
 
             now = time.monotonic()
+            if self.capture is not None and not self._warned and ended_at is None:
+                why = self.capture.trouble(self.game_time)
+                if why:    # tell the user now, not after a whole game without video
+                    self._warned = True
+                    log(f"WARNING: no video - {why}")
+                    status.warn(f"No video for this game: {why}")
+                    status.notify("lolrec: recording without video",
+                                  f"Events are still logged, but there is no video: {why}", "warning")
             if ended_at is None and not proc_seen and proc.available() and now - last_proc >= 5.0:
                 last_proc = now
                 proc_seen = proc.game_running()
@@ -177,38 +190,41 @@ class Session:
                 self._save("recording")
                 last_save = now
             wait = 0.25 if ended_at is not None else interval   # react quickly once the end screen is up
-            time.sleep(max(0.0, wait - (time.monotonic() - t0)))
+            pause = max(0.0, wait - (time.monotonic() - t0))
+            if self.stop is not None:
+                self.stop.wait(pause)
+            else:
+                time.sleep(pause)
 
     # ------------------------------------------------------------ wrap-up
 
     def _finish(self, started) -> None:
         cfg = self.cfg
+        status.set_state("saving", self._my_champion(), game_mode_name(self.game.get("gameMode")))
         self._snapshot()  # best effort; fails quietly if the game already closed
         video = None
-        obs = self.obs
-        if obs is not None:
-            rec_dir = obs.record_dir()
-            try:
-                out = obs.stop()
-            except ObsError as e:
-                log(f"WARNING: {e}")
-                out = None
-            obs.close()
-            src = Path(out) if out else None
-            if not (src and src.exists()) and rec_dir:
-                src = newest_file(rec_dir, started.timestamp() - 600)
-            if src and src.exists() and self.samples:
+        cap = self.capture
+        if cap is not None:
+            out = cap.stop()      # ends the recording and joins picture and sound (a few seconds)
+            if out and self.samples:
                 try:
-                    dest = self._store_video(src)
-                    offset = statistics.median(self.samples) + float(cfg.get("sync_adjust_seconds", 0))
+                    dest = self._store_video(out)
+                    cap.discard()     # removes what is left in its working folder
+                    # video time = game time + offset: the clock time of game second 0, counted from the video's start
+                    offset = statistics.median(self.samples) - cap.rec_start + float(cfg.get("sync_adjust_seconds", 0))
                     info = probe(dest)
+                    if cap.audio_problem:
+                        status.warn(f"The last game was recorded without sound: {cap.audio_problem}")
                     video = {"file": dest.name, "offset": round(offset, 3),
                              "fps": round(info["fps"], 3) if info.get("fps") else None,
                              "duration": round(info["duration"], 3) if info.get("duration") else None}
                 except Exception as e:
-                    log(f"WARNING: could not store the video ({e}); it is still at {src}")
+                    log(f"WARNING: could not store the video ({e}); it is still at {out}")
             else:
-                log("WARNING: could not find the OBS recording file.")
+                why = cap.problem or "the recording could not be found."
+                log(f"WARNING: no video - {why}")
+                status.warn(f"No video for the last game: {why}")
+                cap.discard()
         self.game["video"] = video
         self.game["markers"] = run_all({**self.game, "players": self.players, "me": self.me,
                                         "events": self.events}, cfg)
@@ -217,20 +233,8 @@ class Session:
         self._report()
 
     def _store_video(self, src: Path) -> Path:
-        wait_for_file(src)
-        dest = self.folder / ("video" + src.suffix.lower())
+        dest = self.folder / "video.mp4"
         shutil.move(str(src), str(dest))
-        ff = find_ffmpeg()
-        if dest.suffix == ".mkv" and self.cfg.get("remux_mkv_to_mp4") and ff:
-            mp4 = self.folder / "video.mp4"
-            log("Converting .mkv to .mp4 (no re-encoding)...")
-            r = subprocess.run([ff, "-y", "-loglevel", "error", "-i", str(dest), "-c", "copy",
-                                "-movflags", "+faststart", str(mp4)], capture_output=True)
-            if r.returncode == 0 and mp4.exists() and mp4.stat().st_size > 0:
-                dest.unlink()
-                dest = mp4
-            else:
-                log("ffmpeg conversion failed - keeping the .mkv")
         return dest
 
     def _report(self) -> None:
@@ -239,6 +243,14 @@ class Session:
         multis = [m for m in ms if m["type"] == "multikill"]
         log(f"Saved {self.folder.name}: {mine_kills} kills, {len(multis)} multikills"
             f"{', video OK' if self.game['video'] else ', NO video'}.")
+        me = self.players[self.me["index"]] if self.me.get("index") is not None and self.me["index"] < len(self.players) else {}
+        sc = me.get("scores") or {}
+        best = max(multis, key=lambda m: m["tier"], default=None)
+        parts = [self.result or "", f"{sc.get('kills', 0)}/{sc.get('deaths', 0)}/{sc.get('assists', 0)}" if sc else "",
+                 best["label"].split(": ")[-1] if best else "", "" if self.game["video"] else "no video"]
+        status.notify(f"Game saved: {self._my_champion() or 'League game'}",
+                      " · ".join(p for p in parts if p) + " - click to watch it.",
+                      "info" if self.game["video"] else "warning")
         for m in multis:
             if m["tier"] >= 5:
                 log("  *** PENTAKILL! ***")

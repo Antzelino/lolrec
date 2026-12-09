@@ -1,5 +1,4 @@
 requests>=2.28
 flask>=2.3
-obsws-python>=1.6
 psutil>=5.9
-imageio-ffmpeg>=0.4.9
+imageio-ffmpeg>=0.8

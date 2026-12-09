@@ -27,6 +27,8 @@
   <section id="p-clips" class="panel" hidden><div id="clist" class="list"></div></section>
 
   <footer id="sidefoot">
+    <div id="recStatus" hidden><i class="dot"></i><span id="recText"></span></div>
+    <div id="recWarn" class="sub" hidden></div>
     <div id="storage">
       <div id="storageText" class="sub"></div>
       <div id="storageMeter" class="meter" hidden><i></i></div>
@@ -41,7 +43,7 @@
     <span id="titleIcon"></span>
     <div class="grow">
       <h1 id="title">No games yet</h1>
-      <div id="meta" class="sub">Play a game with the recorder running; it shows up here when it ends.</div>
+      <div id="meta" class="sub">Play a game while lolrec is running; it shows up here when it ends.</div>
     </div>
     <div id="gameActions" hidden>
       <button id="btnFolder" class="btn">Show in folder</button>
@@ -165,13 +167,8 @@
     </fieldset>
     <div id="stPlan" class="notice" hidden></div>
 
-    <h3>OBS connection</h3>
-    <div class="st-two">
-      <label>Host <input id="stObsHost"></label>
-      <label>Port <input id="stObsPort" type="number"></label>
-    </div>
-    <label>Password <input id="stObsPass" type="password" class="wide" autocomplete="new-password" spellcheck="false"></label>
-    <div><button class="btn sm" id="stObsTest">Test connection</button> <span id="stObsResult" class="sub"></span></div>
+    <h3>Startup</h3>
+    <label class="chk"><input type="checkbox" id="stAutostart"> Start lolrec when Windows starts, so every game is recorded</label>
 
     <h3>Viewer</h3>
     <label>When I click an event, jump to <input id="stLead" class="ms" type="number" min="0" max="9999" step="100"> ms before it</label>

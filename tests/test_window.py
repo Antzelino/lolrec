@@ -1,0 +1,106 @@
+"""lolrec's own window: the command that opens it is Edge/Chrome in "app" mode with a profile of its own, the tray's
+"Open lolrec" asks for it, and the real window appears, is called "LoL Recorder", and leaves nothing running when closed.
+(The real window is opened for a few seconds, off to the side; it never touches your own browser or its profile.)"""
+import ctypes
+import subprocess
+import sys
+import time
+from ctypes import wintypes
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import BASE, DESKTOP_LOG, PROJ
+
+sys.path.insert(0, str(PROJ))
+import psutil                                         # noqa: E402
+from lolrec import winsys                             # noqa: E402
+
+res = []
+
+
+def ok(c, m):
+    res.append(bool(c))
+    print(("PASS " if c else "FAIL ") + m, flush=True)
+
+
+cmd = winsys.app_window_command(BASE + "/")
+if sys.platform != "win32" or cmd is None:
+    print("SKIPPED: no Edge or Chrome here")
+    raise SystemExit(0)
+
+ok(Path(cmd[0]).name in ("msedge.exe", "chrome.exe"), f"the window is made by {Path(cmd[0]).name}")
+ok(f"--app={BASE}/" in cmd, "it opens the viewer as an app (no tabs, no address bar)")
+profile = [a for a in cmd if a.startswith("--user-data-dir=")]
+ok(profile and Path(profile[0].split("=", 1)[1]) == PROJ / "cache" / "window",
+   "with a profile of its own inside lolrec's cache folder (your own browser, its tabs and its sign-ins are not touched)")
+ok("--disable-background-mode" in cmd, "and it does not stay running in the background after you close it")
+
+# the tray's "Open lolrec": under the tests it is only logged
+winsys.open_viewer(BASE + "/")
+ok(f"open-viewer\t{BASE}/" in DESKTOP_LOG.read_text(encoding="utf-8"), "'Open lolrec' asks to open the viewer (only logged under the tests)")
+
+PROFILE = PROJ / "cache" / "window"
+# the real window, positioned off to the side so it does not get in the way
+p = subprocess.Popen(cmd + ["--window-position=-3000,100"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL)
+user32 = ctypes.windll.user32
+proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+
+def browser_pids():
+    """Every process of the browser that uses lolrec's window profile (Edge starts a second copy of itself, so we cannot
+    just follow the process we started)."""
+    out = set()
+    for c in psutil.process_iter(["pid", "cmdline"]):
+        try:
+            if any(str(PROFILE) in str(a) for a in (c.info["cmdline"] or [])):
+                out.add(c.pid)
+        except psutil.Error:
+            pass
+    return out
+
+
+def tree_windows():
+    """Visible windows of that browser: [(hwnd, title)]."""
+    pids = browser_pids()
+    found = []
+
+    def each(hwnd, _):
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value in pids and user32.IsWindowVisible(hwnd):
+            n = user32.GetWindowTextLengthW(hwnd)
+            buf = ctypes.create_unicode_buffer(n + 1)
+            user32.GetWindowTextW(hwnd, buf, n + 1)
+            if buf.value:
+                found.append((int(hwnd), buf.value))
+        return True
+    user32.EnumWindows(proto(each), 0)
+    return found
+
+
+def wait(cond, secs, what):
+    end = time.time() + secs
+    while time.time() < end:
+        v = cond()
+        if v:
+            return v
+        time.sleep(0.2)
+    return None
+
+
+w = wait(lambda: [x for x in tree_windows() if x[1] == winsys.PAGE_TITLE], 25, "the window")
+ok(w, f"the window appears and is called exactly {winsys.PAGE_TITLE!r}: {tree_windows()}")
+if w:
+    user32.PostMessageW(w[0][0], 0x0010, 0, 0)       # WM_CLOSE: what the X button does
+    gone = wait(lambda: not browser_pids(), 20, "exit")
+    ok(gone, f"closing the window ends it completely (still running: {sorted(browser_pids())})")
+for pid in browser_pids():                           # (only if something went wrong)
+    try:
+        psutil.Process(pid).kill()
+    except psutil.Error:
+        pass
+
+fails = res.count(False)
+print(f"{res.count(True)} passed, {fails} failed")
+raise SystemExit(1 if fails else 0)

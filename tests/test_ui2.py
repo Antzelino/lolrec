@@ -111,8 +111,6 @@ with sync_playwright() as p:
     gap = pg.evaluate("""(() => { const [a, b] = document.querySelectorAll('.st-line > label');
         const r = document.createRange(); r.selectNodeContents(a); return b.getBoundingClientRect().left - r.getBoundingClientRect().right; })()""")
     ok(0 <= gap <= 10, f"no wide gap between 'before an event' and 'and ends' ({gap:.0f}px)")
-    ok(pg.get_attribute("#stObsPass", "type") == "password" and pg.input_value("#stObsPass") == "" and "unchanged" not in pg.content(),
-       "no OBS password saved: the field is empty (no '(unchanged)' text)")
     pg.screenshot(path=str(SHOTS / "ui_settings.png"))
     pg.screenshot(path=str(SHOTS / "ui_settings_viewer.png"), clip=pg.locator("#stLead").evaluate("""e => { const r = e.closest('.st-grid').getBoundingClientRect(), l = e.getBoundingClientRect();
         return {x: r.left, y: l.top - 70, width: r.width, height: 130}; }"""))
@@ -142,26 +140,8 @@ with sync_playwright() as p:
        "2500 ms is stored as 2.5 s and shown as 2500 again")
     pg.fill("#stLead", "3000"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
 
-    # OBS password: dots when saved, any edit replaces it completely, it never reaches the page
-    pg.click("#stObsPass"); pg.keyboard.type("hunter2"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
-    cfgnow = json.loads((PROJ / "config.json").read_text(encoding="utf-8"))
-    shown = pg.input_value("#stObsPass")
-    ok(cfgnow["obs"]["password"] == "hunter2" and len(shown) == 10 and "hunter" not in shown and pg.get_attribute("#stObsPass", "type") == "password"
-       and "hunter2" not in json.dumps(pg.evaluate("fetch('/api/settings').then(r => r.json())")),
-       "a saved password shows as dots, and the real one is never sent to the page")
-    ok(pg.is_disabled("#stSave"), "the dots alone don't count as a change")
-    pg.screenshot(path=str(SHOTS / "ui_settings_password.png"), clip=pg.locator("#stObsPass").evaluate("""e => { const r = e.closest('.st-grid').getBoundingClientRect(), l = e.getBoundingClientRect();
-        return {x: r.left, y: l.top - 70, width: r.width, height: 120}; }"""))
-    pg.click("#stObsPass"); pg.keyboard.press("End"); pg.keyboard.type("x")
-    ok(pg.input_value("#stObsPass") == "x" and pg.is_enabled("#stSave"), "typing into the dots replaces them (no half-edited old password)")
-    pg.keyboard.press("Backspace"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
-    ok(json.loads((PROJ / "config.json").read_text(encoding="utf-8"))["obs"]["password"] == "" and pg.input_value("#stObsPass") == "",
-       "clearing the field and saving removes the password")
     pg.fill("#stLib", UNWRITABLE); pg.click("#stSave"); pg.wait_for_timeout(500)
     ok("cannot write" in pg.inner_text("#stMsg") and pg.is_visible("#dlgSettings"), "a bad folder is rejected with a message: " + pg.inner_text("#stMsg")[:70])
-    pg.click("#stObsTest"); pg.wait_for_function("document.getElementById('stObsResult').textContent.startsWith('Failed') || document.getElementById('stObsResult').textContent.startsWith('OK')", timeout=15000)
-    ok(pg.inner_text("#stObsResult").startswith("Failed") and "29989" in pg.inner_text("#stObsResult"),
-       "OBS test button tries the configured test port (never your real OBS) and reports: " + pg.inner_text("#stObsResult")[:70])
     pg.mouse.click(5, 5); pg.wait_for_timeout(300)
     ok(not pg.evaluate("document.getElementById('dlgSettings').open"), "clicking outside the settings closes them")
     pg.click("#btnSettings"); pg.wait_for_selector("#dlgSettings[open]")

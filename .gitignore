@@ -4,3 +4,7 @@ cache/
 __pycache__/
 tests/.work/
 *.zip
+logs/
+
+build/
+dist/

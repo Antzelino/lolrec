@@ -186,6 +186,28 @@ async function loadStorage() {
 
 async function refreshLists() { await loadGames(); await loadStorage(); }
 
+/* ============================================================ recorder status (when lolrec runs with its recorder) */
+let recWas = null;
+async function loadStatus() {
+  let s; try { s = await api("/api/status"); } catch { return; }
+  const box = $("#recStatus"), warn = $("#recWarn"), st = s.state;
+  box.hidden = !s.recorder;
+  warn.hidden = !(s.recorder && s.warning); warn.textContent = s.warning || "";
+  if (s.recorder) {
+    const what = st === "recording" ? `Recording ${s.champion || "a game"}${s.mode ? " · " + s.mode : ""}`
+      : st === "loading" ? "Recording · loading screen" : st === "saving" ? "Saving the game..."
+      : st === "waiting" ? "Recorder on · waiting for a game" : "The recorder is not running - see the log (tray menu)";
+    $("#recText").textContent = what; box.title = what;
+    box.classList.toggle("rec", st === "recording" || st === "loading"); box.classList.toggle("off", !st);
+  }
+  // a game just finished: show it in the list right away (and open it if nothing else is open)
+  if (recWas && recWas !== "waiting" && st === "waiting") {
+    await refreshLists().catch(() => {});
+    if (!S.cur && S.games.length) openGame(S.games[0].id);
+  }
+  recWas = st;
+}
+
 function unloadVideo() { video.pause(); video.removeAttribute("src"); video.load(); }
 
 async function deleteGame(id) {
@@ -202,7 +224,7 @@ async function deleteGame(id) {
 
 function clearGame() {
   S.cur = null; S.shown = []; S.clip = null;
-  $("#title").textContent = "No games yet"; $("#meta").textContent = "Play a game with the recorder running; it shows up here when it ends.";
+  $("#title").textContent = "No games yet"; $("#meta").textContent = "Play a game while lolrec is running; it shows up here when it ends.";
   $("#gameActions").hidden = true; $("#clipPanel").hidden = true; $("#titleIcon").innerHTML = "";
   $("#lanes").innerHTML = ""; $("#ruler").innerHTML = ""; $("#mlist2").innerHTML = ""; $("#chips").innerHTML = ""; $("#mcount").textContent = "";
   $("#ovlayer").innerHTML = ""; $("#clock").textContent = "";
@@ -250,7 +272,7 @@ video.addEventListener("durationchange", onVideoMeta);
 video.addEventListener("error", () => {
   if (!video.getAttribute("src")) return;
   const nv = $("#novideo"); nv.hidden = false; video.style.display = "none";
-  nv.textContent = "Your browser could not play this video file. In OBS set the recording format to Hybrid MP4 or Fragmented MP4 (Settings > Output > Recording), or let lolrec convert .mkv files (needs ffmpeg).";
+  nv.textContent = "This video file could not be played. It may be damaged (for example if lolrec or Windows stopped while it was being recorded).";
 });
 
 /* ============================================================ filters */
@@ -715,7 +737,7 @@ function renderClipPanel(keepInputs = false) {
   $("#cpLen").textContent = `${(S.clip.b - S.clip.a).toFixed(2)} s`;
   const busy = S.lastJob && (S.lastJob.state === "queued" || S.lastJob.state === "running");
   $("#cpCreate").disabled = !S.cfg.ffmpeg || !!busy;
-  if (!S.cfg.ffmpeg) { $("#cpStatus").hidden = false; $("#cpMsg").textContent = "ffmpeg is missing - run setup.bat again."; }
+  if (!S.cfg.ffmpeg) { $("#cpStatus").hidden = false; $("#cpMsg").textContent = "ffmpeg is missing - restart lolrec (it installs it)."; }
 }
 for (const [id, which] of [["#cpA", "a"], ["#cpB", "b"]]) {
   $(id).addEventListener("change", e => {
@@ -852,33 +874,13 @@ const stMode = () => (document.querySelector('#stLimit input[name=limit]:checked
 
 const msField = sel => Math.round(Number($(sel).value) || 0) / 1000;   // the fields show milliseconds, config stores seconds
 const toMs = s => Math.round((Number(s) || 0) * 1000);
-// OBS password: never sent to the page. If one is saved the field shows dots (a dummy value); any edit replaces the dummy
-// completely, so you can type a new one or clear it, but never see or half-edit the old one.
-const stPass = {dirty: false, saved: false};
-const PASS_DUMMY = "•".repeat(10);   // what is in the field doesn't matter: type=password draws it as dots
-function stPassReset(hasPassword) {
-  stPass.dirty = false; stPass.saved = !!hasPassword;
-  const el = $("#stObsPass"); el.value = hasPassword ? PASS_DUMMY : ""; el.placeholder = hasPassword ? "" : "none";
-}
-$("#stObsPass").addEventListener("beforeinput", e => {
-  if (stPass.dirty) return;
-  stPass.dirty = true;
-  if (!stPass.saved) return;
-  e.preventDefault();                                         // replace the dots instead of editing them
-  const el = e.target, typed = e.inputType.startsWith("insert") ? (e.data ?? (e.dataTransfer && e.dataTransfer.getData("text")) ?? "") : "";
-  el.value = typed; el.setSelectionRange(typed.length, typed.length);
-  el.dispatchEvent(new Event("input", {bubbles: true}));
-});
-$("#stObsPass").addEventListener("focus", e => { if (stPass.saved && !stPass.dirty) e.target.select(); });
-
 function stRead() {
   const mode = stMode();
   return {
     lib: $("#stLib").value.trim(), clips: $("#stClips").value.trim(),
     limit: mode === "games" ? {mode, n: Number($("#stMaxGames").value) || 0} : mode === "gb" ? {mode, gb: Number($("#stMaxGb").value) || 0} : {mode},
-    host: $("#stObsHost").value.trim(), port: Number($("#stObsPort").value) || 0,
     before: msField("#stBefore"), after: msField("#stAfter"), lead: msField("#stLead"),   // seconds (the fields show ms)
-    pass: stPass.dirty ? $("#stObsPass").value : null,
+    autostart: $("#stAutostart").checked,
   };
 }
 function stFill(s) {
@@ -887,12 +889,12 @@ function stFill(s) {
   const mode = s.max_games > 0 ? "games" : s.max_total_gb > 0 ? "gb" : "none";
   document.querySelector(`#stLimit input[value=${mode}]`).checked = true;
   $("#stMaxGames").value = s.max_games || LIMIT_DEFAULT.games; $("#stMaxGb").value = s.max_total_gb || LIMIT_DEFAULT.gb;
-  $("#stObsHost").value = s.obs.host; $("#stObsPort").value = s.obs.port; stPassReset(s.obs.hasPassword);
+  $("#stAutostart").checked = s.start_with_windows;
   $("#stBefore").value = toMs(s.clip_before_seconds); $("#stAfter").value = toMs(s.clip_after_seconds); $("#stLead").value = toMs(s.seek_lead_seconds);
   stUsage = s.usage;
   const u = s.usage;
   $("#stLibNote").textContent = `${u.games} game${u.games === 1 ? "" : "s"} use${u.games === 1 ? "s" : ""} ${fmtBytes(u.usedBytes)} here; ${fmtBytes(u.freeBytes)} free of ${fmtBytes(u.totalBytes)} on this drive. If you change the folder, games already recorded stay in the old one.`;
-  $("#stFfmpeg").textContent = s.ffmpeg ? "" : "ffmpeg was not found - clips cannot be made. Run setup.bat again.";
+  $("#stFfmpeg").textContent = s.ffmpeg ? "" : "ffmpeg was not found - clips cannot be made. Restart lolrec (Quit in its tray menu, then start it again): it installs it.";
   stSnap = stRead(); stSync();
 }
 // enable only the field that belongs to the chosen limit, redraw the "currently used" line, grey out Save when nothing changed
@@ -917,7 +919,7 @@ $("#dlgSettings").addEventListener("change", stSync);
 async function openSettings() {
   let s; try { s = await api("/api/settings"); } catch (e) { return toast(e.message, true); }
   stFill(s);
-  $("#stMsg").textContent = ""; $("#stObsResult").textContent = ""; $("#stPlan").hidden = true;
+  $("#stMsg").textContent = ""; $("#stPlan").hidden = true;
   $("#dlgSettings").showModal(); showCleanupPlan();
 }
 async function showCleanupPlan() {
@@ -953,14 +955,13 @@ $("#stSave").onclick = async () => {
   const f = stRead(), body = {
     library_dir: f.lib, clips_dir: f.clips,
     clip_before_seconds: f.before, clip_after_seconds: f.after, seek_lead_seconds: f.lead,
-    obs: {host: f.host, port: f.port},
+    start_with_windows: f.autostart,
   };
   if (JSON.stringify(f.limit) !== JSON.stringify(stSnap.limit) || !stBoth) {
     if (f.limit.mode !== "none" && !(f.limit.n > 0 || f.limit.gb > 0)) { $("#stMsg").textContent = "Enter a number above 0 for the limit."; return; }
     body.max_games = f.limit.mode === "games" ? Math.round(f.limit.n) : 0;
     body.max_total_gb = f.limit.mode === "gb" ? f.limit.gb : 0;
   }
-  if (f.pass !== null) body.obs.password = f.pass;          // only when edited; empty = remove the password
   $("#stSave").disabled = true;
   try {
     const s = await api("/api/settings", {method: "POST", body});
@@ -971,14 +972,6 @@ $("#stSave").onclick = async () => {
     if (S.cur && !S.games.some(g => g.id === S.cur.id)) S.games.length ? openGame(S.games[0].id) : clearGame();
   } catch (e) { $("#stMsg").textContent = e.message; stSync(); $("#stMsg").textContent = e.message; }
 };
-$("#stObsTest").onclick = async () => {
-  const out = $("#stObsResult"); out.textContent = "Connecting...";
-  const body = {host: $("#stObsHost").value, port: +$("#stObsPort").value};
-  if (stPass.dirty) body.password = $("#stObsPass").value;  // otherwise the server uses the saved one
-  try { const r = await api("/api/settings/test-obs", {method: "POST", body}); out.textContent = (r.ok ? "OK: " : "Failed: ") + r.message; }
-  catch (e) { out.textContent = "Failed: " + e.message; }
-};
-
 /* ============================================================ start */
 (async () => {
   try { S.cfg = Object.assign(S.cfg, await api("/api/config")); } catch {}
@@ -987,6 +980,7 @@ $("#stObsTest").onclick = async () => {
   if (S.games.length) await openGame(S.games[0].id);
   requestAnimationFrame(tick);
   setInterval(() => { if (!document.hidden) refreshLists().catch(() => {}); }, 10000);
+  loadStatus(); setInterval(() => { if (!document.hidden) loadStatus(); }, 3000);
 })();
 
 

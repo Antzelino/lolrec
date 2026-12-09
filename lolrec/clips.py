@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .ffmpegutil import find_ffmpeg, probe, run_ffmpeg
 from .storage import library_path, safe_game_dir
-from .util import read_json, write_json_atomic
+from .util import read_json, test_desktop, write_json_atomic
 
 JOBS: dict = {}
 _LOCK = threading.Lock()
@@ -172,7 +172,7 @@ def _run_job(job, cfg, src, game, gdir, start, end, name, quality, fps):
 def start_clip(cfg, game_id, start, end, name, quality) -> str:
     """Validate the request and start encoding in a background thread. Returns a job id."""
     if not find_ffmpeg():
-        raise ClipError("ffmpeg was not found - run setup.bat again (it installs a copy automatically).")
+        raise ClipError("ffmpeg was not found - restart lolrec (Quit in its tray menu, then start it again): it installs a copy automatically.")
     lib = library_path(cfg)
     gdir = safe_game_dir(lib, game_id)
     if not gdir:
@@ -214,6 +214,11 @@ def job_status(job_id):
     return JOBS.get(job_id)
 
 
+def busy() -> bool:
+    """A clip is being made right now (the app does not restart itself then)."""
+    return any(j["state"] in ("queued", "running") for j in list(JOBS.values()))
+
+
 # ------------------------------------------------------------------ the clip library
 
 def list_clips(cfg) -> list:
@@ -251,21 +256,10 @@ def delete_clip(cfg, cid: str) -> bool:
 
 # ------------------------------------------------------------------ OS helpers
 
-def _test_desktop(action: str, path: Path) -> bool:
-    """Under the test runner (env LOLREC_TEST_DESKTOP_LOG = a file), log the action instead of opening Explorer or
-    touching the real clipboard, so running the tests never pops up windows on the owner's PC."""
-    log = os.environ.get("LOLREC_TEST_DESKTOP_LOG")
-    if not log:
-        return False
-    with open(log, "a", encoding="utf-8") as f:
-        f.write(f"{action}\t{path}\n")
-    return True
-
-
 def reveal(path: Path) -> None:
     """Show a file in Explorer (Finder / file manager elsewhere)."""
     path = Path(path)
-    if _test_desktop("reveal", path):
+    if test_desktop("reveal", path):
         return
     if sys.platform.startswith("win"):
         subprocess.Popen(["explorer", "/select,", str(path)])
@@ -277,7 +271,7 @@ def reveal(path: Path) -> None:
 
 def copy_file_to_clipboard(path: Path) -> None:
     """Put the *file* on the Windows clipboard so it can be pasted straight into Discord/WhatsApp Web."""
-    if _test_desktop("copy", Path(path)):
+    if test_desktop("copy", Path(path)):
         return
     if not sys.platform.startswith("win"):
         raise ClipError("copying a file to the clipboard only works on Windows")

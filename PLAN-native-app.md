@@ -1,74 +1,71 @@
-# Plan: from "scripts + OBS" to an app that just works
+# Plan: an app that just works
 
-Goal: install once, then forget it. The app notices League, records every game, tells you when it is saved, and the
-viewer is one click away. No OBS window to babysit, no console windows, no "run this, then that".
+Goal: install once, then forget it. It notices League, records every game, tells you when it is saved, and the games are one
+click away. No other program to babysit, no console windows, no "run this, then that".
 
-What exists today already does the hard parts: detecting a game (process + API), recording from the loading screen, event
-logging, analyzers, the viewer, clips, retention. The plan below is mostly *packaging and removing manual steps*, in
-order of payoff per effort. Each phase is useful on its own - stop whenever it is good enough.
+## Done (Dec 2026)
 
-## Phase 1 - One tray app (small; biggest everyday improvement)
+- **One background app with a tray icon** (`Start lolrec.bat`, Start menu, start with Windows): recorder + viewer server + tray
+  in one process, automatic package install, self-restart on code changes (never during a game), crash recovery.
+- **A notification when a game is saved**; clicking it opens the game. (The old "After a game" setting with several choices was
+  never built; there is just the notification.)
+- **Own recording instead of OBS** (`lolrec/capture.py`): ffmpeg window capture + hardware encoding for the picture, WASAPI
+  loopback of the speakers for the sound. No OBS, no passwords, nothing to set up.
+- **A portable one-file `lolrec.exe`** (`build.py`): see item 1 below for what is left (size).
+- **League-only sound** instead of everything on the speakers (process loopback, no extra package).
+- **Own window** instead of a browser tab: Edge (or Chrome) in "app" mode with a profile of its own (`lolrec/winsys.py`).
+  This replaced the sketch of using `pywebview`/WebView2: it needs no extra package and gives the same result.
 
-- A single background program with a tray icon replaces `recorder.bat` + `viewer.bat`: it runs the recorder loop and the
-  viewer server together. Tray menu: *Open viewer*, *Pause recording*, *Settings*, *Quit*, plus a status tooltip
-  ("Waiting for a game" / "Recording Kai'Sa - 12:40" / "Saved").
-- Starts with Windows (a Startup-folder shortcut, toggled in Settings).
-- No console windows: run with `pythonw`/a windowed build; logs go to a file visible from the tray menu.
-- **OBS managed for you**: when League's process appears, the app launches OBS itself minimised
-  (`obs64.exe --minimize-to-tray`), connects over the WebSocket, records, and (optionally) closes OBS after the game.
-  Removes "leave OBS open" without changing how capture works. Needs OBS installed once; the path is auto-detected.
-- Tech: Python (reuse everything) + `pystray` for the tray. Effort: a day or two of focused work.
+## What is left, in order of payoff
 
-## Phase 2 - Post-game moment (small)
+### 1. One portable executable - first version done, now: make it small
+Golden standard (the owner's words): **File Pilot** - a single small executable, only what is necessary to run, no installer
+needed.
 
-A setting, *After a game*: **Do nothing** / **Notification** / **Open the viewer**.
-- Notification: a Windows toast "Game saved - Kai'Sa, 12/4/9, Penta Kill  [Open]" (`winotify`/`windows-toasts`).
-  Clicking opens the viewer straight on that game.
-- Open the viewer: pops the viewer window on the new game, scrolled to your best moment.
-- Optional: a "highlights" summary (pentas, quadras, longest streak) in that popup.
-- The viewer lives in its own window (WebView2, which ships with Windows 10/11 via Edge) instead of a browser tab:
-  `pywebview` gives a native window around the same web UI - no rewrite of the front end.
+**Done (Dec 2026)**: `py build.py` -> `dist/lolrec.exe`, one file, **19 MB** (53 MB with the standard ffmpeg), Python + packages
++ `web/` + our own slim ffmpeg inside, runs on a PC with nothing installed; data lives next to the exe; no pip, no self-restart;
+first start adds the Start-menu and start-up entries; leftovers in Temp from a killed copy are removed. The slim ffmpeg
+(`tools/ffmpeg-build`, 11 MB, built with MSYS2) has only what lolrec uses. The `package` test suite builds the exe and runs it
+alone in an empty folder (starts, viewer, records a game, makes a clip, one copy only, crash recovery).
 
-## Phase 3 - Zero-config OBS (medium)
+**Left**
+- Not tested on this PC: the slim ffmpeg's AMD (AMF) and Intel (QSV) encoders (they are built in; only NVENC could be tried).
+- A little more: check what else in the 19 MB can go (Python modules, flask extras); more is not needed for now.
+- One-file unpacks ~30 MB into Temp on every start (was 124 MB): fine for now.
+- **Later, a minimal installer** wrapped around the exe (per-user, no admin rights): Start-menu entry, start with Windows,
+  uninstaller. It must never touch `games/` or `config.json`.
+- Updates: an update check on start against a releases page comes after the installer, not before.
+- Known caveat: single-file PyInstaller programs are sometimes flagged by antivirus software; code-signing would fix that.
 
-The remaining friction is OBS setup (scene, capture source, audio, WebSocket password, recording format).
-- Ship a **portable OBS** inside the app's own folder with a pre-made profile and scene (game capture + League audio,
-  Hybrid MP4, WebSocket enabled on a generated password). First-run wizard: choose the folder to store games, done.
-  OBS is open source (GPL), so bundling is allowed as long as its license is shipped along. Cost: a bigger download (~300 MB).
-- The app owns that OBS instance, so there is nothing for you to configure or break, and your own OBS stays untouched.
-- Wizard also offers: games folder + size limit, "after a game" behaviour, start with Windows.
+### 2. Voice chat in the recording (only if wanted)
+Done (Dec 2026): the recording has **only League's own sound** (`lolrec/procaudio.py`, Windows' process loopback; music, Discord and
+other programs are not in it). Riot's voice chat is not in it either (it is played by another program). If it is ever wanted, a
+second process loopback of that program could be mixed in as an option.
 
-## Phase 4 - Installer and updates (medium)
+### 3. A real file drag out of the clip list (needs a native shell)
+A browser page can only drag a download to a folder or the desktop, not into a web app such as WhatsApp Web. A native shell
+(Tauri/Electron, or a small WebView2 host) can start a real OS file drag, so a clip could be dropped straight into a chat.
+Until then: *Copy file* + Ctrl+V.
 
-- Build with PyInstaller into a folder or single exe, wrap in an installer (Inno Setup): Start-menu entry,
-  uninstaller, per-user install (no admin rights needed).
-- Update check on start against a releases page; the installer upgrades in place and never touches `games/` or `config.json`.
-- Crash reporting to a local log; "Export diagnostics" button for when something breaks.
+### 4. Smaller ideas
+- The viewer showing a "reload" hint after its page code changed (today: F5).
 
-## Phase 5 - Own capture instead of OBS (large; optional - only if OBS becomes the bottleneck)
+### Rejected on purpose (owner's decisions - do not add)
+- **No "Pause recording"**: the whole game is always recorded; clips are cut afterwards. A pause would skip game time in the
+  video and break the one-to-one timeline (video time = game time + offset).
+- **No fallback capture of the whole monitor**: if filming League's window ever fails (e.g. a black picture in exclusive
+  fullscreen), the cause must be found and fixed, not hidden by a fallback. The existing warning when no picture arrives stays.
 
-Replace OBS with built-in capture: Windows Graphics Capture for the game window, WASAPI process-loopback for League's
-audio only, hardware encoding (NVENC/AMF/QuickSync) via ffmpeg or a small native helper. Benefits: one fewer dependency,
-smaller install, lower overhead. Costs: this is real engineering (capture edge cases, multi-monitor, HDR, encoder
-differences, anti-cheat friendliness) and OBS already solves it well. Recommendation: do phases 1-4 first and decide later.
+## Decisions
 
-## Decisions to make before building
-
-1. **Stay with Python or rewrite?** Recommendation: stay. Everything works, and Python + a tray + a web UI is enough.
-   A rewrite (Tauri/Electron) would mostly cost time without adding capability; revisit only for phase 5.
-2. **Bundle OBS (phase 3) or keep using yours (phase 1)?** Bundling is smoother but heavier; phase 1 already removes the
-   daily annoyance.
-3. **How noisy after a game?** Default suggestion: a quiet notification, with the "open viewer" option for people who want it.
-4. **Sharing with others?** For personal use none of the packaging/licensing work matters. If friends will use it, phases 3-4
-   (wizard, installer) become important, and a short disclaimer that it is not endorsed by Riot is already in the README.
+- **Stay with Python?** Yes. Everything works, and Python + a tray + a web UI is enough. A rewrite would only pay off for item 3.
+- **Sharing with others?** Yes, eventually: item 1 matters most; the README already says lolrec is not endorsed by Riot.
 
 ## Risks worth knowing
 
-- League/Riot can change the Live Client API or the process name; detection uses both the process and the API so one
-  change does not break recording, and the recorder falls back to API-only start.
-- Anti-cheat (Vanguard) and capture: OBS Game Capture is widely used with League and is fine; Phase 5 would need re-checking.
-- Windows toasts/tray behave slightly differently between Windows 10 and 11 - test on your machine at each phase.
-
-
-## Drag a clip into any app
-A browser page can only drag a download out to the OS (a folder or the desktop), not into a web app such as WhatsApp Web. A native shell (Tauri/Electron) can start a real OS file drag from the clip list, so dragging a clip straight into a chat would work everywhere. Until then: Copy file + Ctrl+V.
+- League/Riot can change the Live Client API or the process name; detection uses both the process and the API, and the
+  recorder falls back to starting when the API answers.
+- Anti-cheat (Vanguard): lolrec only films the window with Windows' own capture API and reads the official Live Client API; it
+  injects nothing into the game. If League is in exclusive fullscreen the picture could come out black (not seen yet).
+- Different graphics cards: only NVIDIA (NVENC) has been tried; AMD and Intel fall back automatically, the processor last.
+- Windows toasts/tray behave slightly differently between Windows 10 and 11.

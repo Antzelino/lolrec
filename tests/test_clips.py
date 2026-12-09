@@ -61,7 +61,7 @@ with sync_playwright() as p:
     small = PROJ / "games/clips/Small test.mp4"; msg = pg.inner_text("#toast")
     ok(small.exists() and small.stat().st_size <= 1024 * 1024, f"'fit under 1 MB' -> {small.stat().st_size/1048576:.2f} MiB  ({msg})")
     r = subprocess.run([FFMPEG, "-i", str(small)], capture_output=True, text=True).stderr
-    ok("aac" in r and "h264" in r, "the small clip still has video + audio")
+    ok("aac" in r and "h264" in r, "the small clip still has video + audio" + ("" if ("aac" in r and "h264" in r) else " :: " + r[-600:]))
 
     # an impossible target is explained, not a crash; screenshot of the open panel
     pg.hover("#mlist2 .mrow:has-text('Penta Kill')"); pg.click("#mlist2 .mrow:has-text('Penta Kill') [data-cut]"); pg.wait_for_selector("#clipPanel:not([hidden])")

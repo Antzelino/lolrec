@@ -4,7 +4,7 @@
     py tests/run_all.py ui follow  # only these (names without 'test_'; see --list)
     py tests/run_all.py -j 4       # at most 4 suites at once (default: one per CPU thread; -j 1 = one after another)
 
-Use `py`, the same Python that recorder.bat / viewer.bat start (on Windows `python` can be a different install).
+Use `py`, the same Python that "Start lolrec.bat" starts (on Windows `python` can be a different install).
 Needs:  py -m pip install -r requirements.txt -r requirements-dev.txt   and once:  py -m playwright install chromium
 
 How it is fast:
@@ -13,7 +13,8 @@ How it is fast:
 - make_library records the fake game library the browser suites use, in real time (~20 s). A copy of the last good one
   is kept in tests/.work/library: while the recorder code (lolrec/*.py) is unchanged, the browser suites start from that
   copy at once, and make_library still runs alongside them as a test.
-- Fake OBS "recordings" are made by ffmpeg once and kept in tests/.work/fakevideo.
+- The recorder films a generated picture in these suites (LOLREC_TEST_CAPTURE=fake). Two suites use the real thing
+  and briefly show a window: "capture" (films a test window with the real encoder) and "window" (lolrec's app window).
 Each suite's output is printed when it finishes (and kept in tests/.work/logs).
 Screenshots are written to tests/.work/shots - look at them after changing anything visual.
 """
@@ -39,8 +40,13 @@ LIB_CACHE = WORK / "library"    # a copy of the last good fake game library
 # name -> "browser" (needs a viewer on a fresh copy of the library) or "recorder" (drives the recorder, no viewer).
 # Listed longest first: that is also the start order.
 SUITES = {
+    "app": "recorder",       # the whole app: starts, one copy only, restarts on code changes, installs packages, crashes
+    "app3": "recorder",      # the whole app: a launcher replacing itself, crashes, launcher killed, Start lolrec.bat
+    "app2": "recorder",      # the whole app recording a game (and never restarting during one), its status in the viewer
     "ui": "browser",         # the big browser test, part 1: timeline, seeking, dragging, zoom, shortcuts, frame steps
-    "session": "recorder",   # recorder against a fake game + fake OBS (also checks that recording stops when the game closes)
+    "capture": "recorder",   # the real recorder films a real test window: picture, sound, colours, timing, window closing
+    "window": "browser",     # lolrec's own app window (Edge/Chrome in app mode): opens, is called "LoL Recorder", closes cleanly
+    "session": "recorder",   # recorder against a fake game (also checks that recording stops when the game closes)
     "ui2": "browser",        # the big browser test, part 2: History, event rows, player controls, deleting games, settings
     "resize": "browser",     # resizable panes
     "volume": "browser",     # volume controls under stress (M mid-drag, keyboard, reload, bad prefs) + mouse wheel
@@ -51,14 +57,17 @@ SUITES = {
     "clips2": "browser",     # delete clips from the list
     "edge": "recorder",      # recorder edge cases: replays, game-mode filter, game never starts
     "api": "browser",        # viewer HTTP API, security guards, retention, icons, names
+    "package": "recorder",   # build.py makes the portable lolrec.exe; it runs alone in an empty folder, records, clips, recovers (last: the build is heavy)
 }
+LATE = {"package"}                                       # run after all the others have finished
 SLOTS = {name: i + 1 for i, name in enumerate(SUITES)}   # each suite's own app copy + viewer port
 LIB_SLOT = 99                                            # where make_library.py builds the library
 # children print champion names etc.; make them UTF-8 whatever Python/Windows locale runs them
-ENV = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+ENV = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8", "LOLREC_TEST_NO_PROC": "1"}
+ENV.pop("LOLREC_TEST_DESKTOP_LOG", None)   # (common.py set slot 0's here; each suite sets its own slot's)
 # every port the tests listen on or must find empty: viewers, mock League APIs (29990 session, 29991 library,
-# 29994 edge), mock Data Dragon, "no OBS here" (29989), "no API here" (29993)
-PORTS = (*[viewer_port(s) for s in SLOTS.values()], 29989, 29990, 29991, DDRAGON_PORT, 29993, 29994)
+# 29994 edge, 29995 app2, 29996 package), mock Data Dragon, "no API here" (29993)
+PORTS = (*[viewer_port(s) for s in SLOTS.values()], 29990, 29991, DDRAGON_PORT, 29993, 29994, 29995, 29996)
 _print_lock = threading.Lock()
 
 
@@ -88,6 +97,7 @@ def busy_ports():
 def library_key():
     """Fingerprint of what decides how the fake library comes out: the recorder code and the scripts that drive it."""
     h = hashlib.sha1(sys.version.encode())
+    h.update(os.environ.get("LOLREC_FFMPEG", "").encode())   # (a different ffmpeg can make a different library)
     for f in sorted((ROOT / "lolrec").rglob("*.py")) + [ROOT / "requirements.txt", HERE / "common.py", HERE / "make_library.py"]:
         h.update(f.relative_to(ROOT).as_posix().encode()); h.update(f.read_bytes())
     return h.hexdigest()
@@ -201,7 +211,10 @@ def main(argv):
                 ddragon = subprocess.Popen([PY, "mock_ddragon.py"], cwd=HERE, env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 if not wait_http(f"http://127.0.0.1:{DDRAGON_PORT}/api/versions.json"):
                     print("the mock Data Dragon server did not start"); return 1
-            results += ex.map(lambda n: run_suite(n, library), names)
+            early = [n for n in names if n not in LATE]
+            results += ex.map(lambda n: run_suite(n, library), early)
+            # the heavy ones run alone, after the others: the build would slow the suites that time recordings
+            results += [run_suite(n, library) for n in names if n in LATE]
             if lib_job:
                 results.insert(0, lib_job.result())
     finally:
