@@ -2,6 +2,8 @@
 
 Video: ffmpeg grabs the window with Windows' own screen-capture API (the same one OBS's "Window Capture" uses) and
 encodes it on the graphics card (NVIDIA / AMD / Intel; the processor is the fallback), so the game barely notices.
+Our own ffmpeg build (tools/ffmpeg-build) takes only the pictures it needs from Windows; any other ffmpeg works too, but
+costs the game a few more frames. NVIDIA records at constant quality: quiet moments make small files.
 Sound: only the game's own sound - Windows' "process loopback" of League's process (lolrec/procaudio.py), so music,
 voice chat and other programs are not in the video - encoded to AAC by a second ffmpeg.
 Both go to temporary files; when the game is over they are joined into one video.mp4 (no re-encoding: seconds).
@@ -33,7 +35,11 @@ _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _BELOW_NORMAL = 0x00004000   # ffmpeg should never take CPU time away from the game
 
 # Order to try the video encoders in (the one that worked last time goes first; see _encoder_order).
-ENCODERS = ["h264_nvenc", "h264_amf", "h264_qsv", "libx264"]
+# "h264_nvenc_basic" is for older NVIDIA cards that cannot do the extra compression tricks.
+ENCODERS = ["h264_nvenc", "h264_nvenc_basic", "h264_amf", "h264_qsv", "libx264"]
+# With "B-frames" ffmpeg reports its progress this many pictures behind (it counts in decoding order), which would put
+# video second 0 that much too late.
+REORDER_FRAMES = {"h264_nvenc": 2, "libx264": 2}
 
 
 class CaptureError(Exception):
@@ -172,17 +178,25 @@ def video_size(win_w: int, win_h: int, cfg: dict):
 
 def _encoder_args(enc: str, cfg: dict):
     """(output options, filter to add after the capture) for one encoder."""
-    fps = int(cfg.get("video_fps") or 60)
-    mbps = float(cfg.get("video_bitrate_mbps") or 10)
-    rate = ["-b:v", f"{mbps:g}M", "-maxrate", f"{mbps * 1.5:g}M", "-bufsize", f"{mbps * 2:g}M", "-g", str(fps * 2)]
-    if enc == "h264_nvenc":
-        return ["-c:v", enc, "-preset", "p5", "-tune", "hq", "-rc", "vbr", "-bf", "2", *rate], ""
+    fps = int(cfg.get("video_fps") or 30)
+    quality = int(cfg.get("video_quality") or 30)      # lower = better picture, bigger file
+    mbps = float(cfg.get("video_bitrate_mbps") or 10)  # the most a busy moment may use
+    peak = ["-maxrate", f"{mbps:g}M", "-bufsize", f"{mbps * 2:g}M", "-g", str(fps * 2)]
+    if enc.startswith("h264_nvenc"):
+        args = ["-c:v", "h264_nvenc", "-preset", "p4", "-tune", "hq", "-multipass", "disabled", "-rc", "vbr",
+                "-cq", str(quality), "-b:v", "0", "-delay", "0", *peak]
+        if enc == "h264_nvenc":       # about 15% smaller at the same quality (RTX 20 series and newer)
+            args += ["-bf", "3", "-b_ref_mode", "middle", "-temporal-aq", "1"]
+        else:
+            args += ["-bf", "0"]
+        return args, ""
+    rate = ["-b:v", f"{mbps * 0.6:g}M", *peak]
     if enc == "h264_amf":
         return ["-c:v", enc, "-quality", "balanced", "-rc", "vbr_peak", *rate], ""
     if enc == "h264_qsv":
         return ["-c:v", enc, "-preset", "medium", *rate], ",hwmap=derive_device=qsv,format=qsv"
     # no usable graphics-card encoder: the processor does it (more work for it, so a lighter setting)
-    return (["-c:v", "libx264", "-preset", "veryfast", *rate, "-pix_fmt", "yuv420p"],
+    return (["-c:v", "libx264", "-preset", "veryfast", "-crf", str(quality - 4), *peak, "-pix_fmt", "yuv420p"],
             ",hwdownload,format=bgra,scale=out_color_matrix=smpte170m:out_range=tv,format=yuv420p")
 
 
@@ -193,13 +207,13 @@ _COLOR_TAGS = ["-vf", "setparams=colorspace=smpte170m:color_primaries=bt709:colo
 
 def _video_command(ff, win, enc, cfg, out: Path, size):
     hwnd = win[0]
-    fps = int(cfg.get("video_fps") or 60)
+    fps = int(cfg.get("video_fps") or 30)
     args, tail = _encoder_args(enc, cfg)
     if FAKE:
         # a moving test picture instead of the window; always the processor
         src = f"testsrc2=size=640x360:rate={fps}"
         realtime = ["-re"]     # a generated picture would otherwise be made much faster than the clock
-        args = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", str(fps * 2)]
+        args = ["-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-pix_fmt", "yuv420p", "-g", str(fps * 2)]
     else:
         realtime = []
         ow, oh = size
@@ -406,7 +420,7 @@ class Capture:
                 started = time.monotonic()
                 got, why = self._run_video(ff, win, enc, out, size)
                 if got:
-                    if self.encoder_file and not FAKE:
+                    if self.encoder_file and not FAKE and enc != "h264_nvenc_basic":   # (try the full one next time)
                         try:
                             self.encoder_file.parent.mkdir(parents=True, exist_ok=True)
                             self.encoder_file.write_text(enc, encoding="utf-8")
@@ -453,6 +467,7 @@ class Capture:
         out_time = None
         frames = 0
         best = None
+        lag = 0.0 if FAKE else REORDER_FRAMES.get(enc, 0) / int(self.cfg.get("video_fps") or 30)
         for line in p.stdout:     # progress report: key=value lines, a block every 0.25 s
             key, _, val = line.strip().partition("=")
             if key == "out_time_us" and val.lstrip("-").isdigit():
@@ -461,7 +476,7 @@ class Capture:
                 frames = int(val)
             elif key == "progress" and frames >= 1 and out_time is not None and out_time >= 0:
                 # the video has reached `out_time` seconds right now; the earliest such estimate is the closest one
-                est = time.monotonic() - out_time
+                est = time.monotonic() - out_time - lag
                 if best is None or est < best:
                     best = est
                     if got:

@@ -3,10 +3,10 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, WORK, PROJ, SHOTS, BASE, UNWRITABLE, ffmpeg, fresh_project
+from common import PROJ, SHOTS, BASE, ffmpeg
 FFMPEG = ffmpeg()
 import requests
-import json, re, subprocess, time
+import json, re, shutil, subprocess
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -19,7 +19,7 @@ with sync_playwright() as p:
     pg = b.new_page(viewport={"width": 1500, "height": 1000})
     pg.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" and "Failed to load resource" not in m.text else None)
     def on_resp(r):
-        if r.status >= 400 and not (r.url.endswith("/api/icon/champion/Brand") or (r.url.endswith("/api/settings") and r.status == 400)):
+        if r.status >= 400 and not (r.status == 409 and r.url.endswith("/rename")) and not (r.url.endswith("/api/icon/champion/Brand") or (r.url.endswith("/api/settings") and r.status == 400)):
             errors.append(f"HTTP {r.status} {r.url}")
     pg.on("response", on_resp)
     pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
@@ -47,8 +47,8 @@ with sync_playwright() as p:
     info = subprocess.run([FFMPEG, "-i", str(clip), "-map", "0:v", "-f", "null", "-"], capture_output=True, text=True).stderr
     frames = int(re.findall(r"frame=\s*(\d+)", info)[-1])
     A = float(a.split(":")[0]) * 60 + float(a.split(":")[1]); B = float(bb.split(":")[0]) * 60 + float(bb.split(":")[1])
-    exp = round((B - A) * 60)
-    ok(abs(frames - exp) <= 1, f"clip is frame-accurate: {frames} frames, expected {exp} for {B-A:.3f} s at 60 fps")
+    exp = round((B - A) * 30)
+    ok(abs(frames - exp) <= 1, f"clip is frame-accurate: {frames} frames, expected {exp} for {B-A:.3f} s at 30 fps")
 
     # closing the panel without exporting makes no clip
     pg.hover("#mlist2 .mrow:has-text('Penta Kill')"); pg.click("#mlist2 .mrow:has-text('Penta Kill') [data-cut]"); pg.wait_for_selector("#clipPanel:not([hidden])")
@@ -76,6 +76,41 @@ with sync_playwright() as p:
     ok(len(pg.query_selector_all("#clist .clipitem")) == 2, "Clips tab lists both clips")
     pg.click("#clist .clipitem >> nth=0"); pg.wait_for_selector("#dlgClip[open]"); pg.wait_for_timeout(500)
     ok(V("0") is None or pg.evaluate("document.getElementById('dcVideo').readyState") >= 1, "clip plays in the dialog")
+
+    # ---------- renaming a clip in the dialog
+    cdir = PROJ / "games/clips"
+    ok(sorted(p.suffix for p in cdir.iterdir()) == [".mp4", ".mp4"], f"the clips folder holds only the videos: {sorted(p.name for p in cdir.iterdir())}")
+    ok(len(list((PROJ / "library/clips").glob("*.json"))) == 2 and len(list((PROJ / "library/clips").glob("*.jpg"))) == 2,
+       "their data and thumbnails are in lolrec's data folder")
+    title = lambda: pg.inner_text("#dcTitle")
+    old = title(); other = "Penta test" if old == "Small test" else "Small test"
+    renamed = lambda n: pg.wait_for_function(f"document.getElementById('dcForm').hidden && document.getElementById('dcTitle').textContent === {json.dumps(n)}", timeout=15000)
+    pg.click("#dcRename"); ok(pg.input_value("#dcName") == old and pg.is_visible("#dcName"), "Rename turns the title into a text field with the name in it")
+    pg.press("#dcName", "Escape"); ok(pg.is_hidden("#dcName") and pg.is_visible("#dlgClip") and title() == old, "Esc leaves the name (and the dialog) as it was")
+    pg.click("#dcRename"); pg.fill("#dcName", other); pg.press("#dcName", "Enter")
+    pg.wait_for_function("document.getElementById('dcMsg').textContent.includes('already')", timeout=15000)
+    ok((cdir / f"{old}.mp4").exists() and pg.is_visible("#dcName"), f"a name that is taken is refused with a reason: {pg.inner_text('#dcMsg')!r}")
+    pg.screenshot(path=str(SHOTS / "ui_clip_rename.png"))
+    pg.fill("#dcName", "Ünï pentä: the one?"); pg.press("#dcName", "Enter"); renamed("Ünï pentä the one")
+    ok((cdir / "Ünï pentä the one.mp4").exists() and not (cdir / f"{old}.mp4").exists(), "the file is renamed too (characters Windows cannot have are left out)")
+    pg.wait_for_function("document.getElementById('dcVideo').readyState >= 1", timeout=15000)
+    ok("Ünï pentä the one" in pg.inner_text("#clist"), "the list shows the new name")
+    pg.click("#dcRename"); pg.fill("#dcName", old); pg.click("#dcForm button[type=submit]"); renamed(old)
+    ok((cdir / f"{old}.mp4").exists(), "and back again with the Save button")
+    # a file renamed in Explorer is still recognised, and its new name shown
+    (cdir / f"{other}.mp4").rename(cdir / "renamed outside.mp4")
+    names = [c["name"] for c in requests.get(BASE + "/api/clips").json()]
+    ok(sorted(names) == sorted([old, "renamed outside"]), f"a clip renamed outside lolrec keeps its data: {names}")
+    # clips from an earlier version (.json and .jpg next to the video) are moved over
+    shutil.copy(cdir / f"{old}.mp4", cdir / "old style.mp4")
+    (cdir / "old style.json").write_text(json.dumps({"id": "old style", "name": "old style", "videoStart": 1, "videoEnd": 2, "duration": 1,
+                                                    "createdAt": "2020-01-01T00:00:00", "quality": "balanced", "champion": "Zed"}))
+    (cdir / "old style.jpg").write_bytes(b"not really a picture")
+    names = [c["name"] for c in requests.get(BASE + "/api/clips").json()]
+    ok("old style" in names and not (cdir / "old style.json").exists() and not (cdir / "old style.jpg").exists()
+       and (PROJ / "library/clips/old style.jpg").exists() and (cdir / "old style.mp4").exists(), "an older clip's data moves to the data folder")
+    requests.delete(BASE + "/api/clips/old style", headers={"X-LolRec": "1", "Origin": BASE})
+    ok(not (cdir / "old style.mp4").exists() and not (PROJ / "library/clips/old style.json").exists(), "deleting removes video, data and thumbnail")
     pg.click("#dcDelete"); pg.wait_for_timeout(700)
     ok(len(pg.query_selector_all("#clist .clipitem")) == 1, "deleting a clip removes it")
     got = pg.evaluate("""(() => { const it = document.querySelector('#clist .clipitem'); const dt = new DataTransfer();

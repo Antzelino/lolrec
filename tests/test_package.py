@@ -188,15 +188,15 @@ try:
 
     # ---- a game: recorded with the exe's own ffmpeg
     GAME["t0"] = time.time()
-    game = wait(lambda: next(iter((RUN / "games").glob("*/game.json")), None), 60, "a recorded game")
+    game = wait(lambda: next(iter((DATA_RUN / "library" / "games").glob("*.json")), None), 60, "a recorded game")
     gj = wait(lambda: (g := json.loads(game.read_text(encoding="utf-8"))) and g.get("status") == "complete" and g, 60, "the game to be saved")
-    ok(gj["result"] == "Win" and gj["video"]["file"] == "video.mp4" and gj["video"]["duration"] > 8, f"a game was recorded: {gj['video']}")
+    ok(gj["result"] == "Win" and gj["video"]["file"] == game.stem + ".mp4" and (RUN / "games" / gj["video"]["file"]).is_file() and gj["video"]["duration"] > 8, f"a game was recorded: {gj['video']}")
     ok(any(m["type"] == "kill" for m in gj["markers"]), "its events became timeline markers")
-    ok(requests.get(BASE + "/api/games").json()[0]["id"] == game.parent.name, "the viewer lists it")
+    ok(requests.get(BASE + "/api/games").json()[0]["id"] == game.stem, "the viewer lists it")
 
     # ---- a clip
     h = {"X-LolRec": "1", "Origin": BASE}
-    jid = requests.post(BASE + "/api/clips", headers=h, json={"gameId": game.parent.name, "start": 4.0, "end": 8.0, "name": "pkg clip",
+    jid = requests.post(BASE + "/api/clips", headers=h, json={"gameId": game.stem, "start": 4.0, "end": 8.0, "name": "pkg clip",
                                                               "quality": "balanced"}).json()["jobId"]
     job = wait(lambda: (j := requests.get(BASE + f"/api/jobs/{jid}").json()) and j["state"] in ("done", "error") and j, 60, "the clip")
     ok(job["state"] == "done" and (RUN / "games" / "clips" / "pkg clip.mp4").is_file(), f"a clip is made: {job}")
@@ -205,7 +205,8 @@ try:
     ok("Traceback" not in log_text(), "no errors in the log")
     left = {p.name for p in RUN.iterdir()}
     ok(left <= {"lolrec.exe", "games", "appdata", "tmp"}, f"next to the exe it only wrote the games: {sorted(left)}")
-    ok({p.name for p in DATA_RUN.iterdir()} <= {"config.json", "cache", "logs"}, "its data folder holds only config.json, cache and logs")
+    ok({p.name for p in DATA_RUN.iterdir()} <= {"config.json", "cache", "logs", "library"}, "its data folder holds only config.json, cache, logs and the library data")
+    ok(sorted(p.suffix for p in (RUN / "games").rglob("*") if p.is_file()) == [".mp4", ".mp4"], "the games and clips folders hold only videos")
     print(f"PACKAGE TEST OK (took {time.time() - T0:.0f}s)")
 finally:
     stop_all()

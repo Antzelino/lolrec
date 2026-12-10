@@ -16,7 +16,6 @@ import sys
 import threading
 import time
 import traceback
-from pathlib import Path
 
 from . import clips, proc, status, winsys
 from .config import ROOT, load_config, update_config

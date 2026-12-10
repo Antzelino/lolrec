@@ -27,7 +27,7 @@ def _data_dir() -> Path:
 DATA = _data_dir()
 CONFIG_PATH = DATA / "config.json"
 
-CONFIG_VERSION = 4   # bump when a default changes in a way that existing config files must pick up
+CONFIG_VERSION = 5   # bump when a default changes in a way that existing config files must pick up
 
 DEFAULTS = {
     # Where recordings + game data are stored (relative paths are relative to lolrec's data folder).
@@ -41,9 +41,10 @@ DEFAULTS = {
     # League's local Live Client Data API.
     "live_client_url": "https://127.0.0.1:2999",
     # The built-in recorder films League's window (always at the loading screen, every game mode).
-    "video_fps": 60,
+    "video_fps": 30,               # 60 is smoother, but about 40% bigger
     "video_height": 1080,          # a taller game window is scaled down to this (the shape stays the same)
-    "video_bitrate_mbps": 10,      # picture quality vs. file size (about 4.5 GB per hour at 10)
+    "video_quality": 30,           # lower = better picture and bigger files (about 2 GB per hour at 30)
+    "video_bitrate_mbps": 10,      # the most a busy moment may use
     "record_audio": True,          # also record what you hear (the default speakers: game sound and voice chat)
     # Start lolrec in the background when you sign in to Windows (the Windows start-up list is kept in sync with this).
     "start_with_windows": True,
@@ -110,6 +111,9 @@ def _migrate() -> None:
     # v4: lolrec records by itself - OBS is no longer used, so its settings go
     for k in ("obs", "obs_autostart", "obs_path", "remux_mkv_to_mp4"):
         raw.pop(k, None)
+    # v5: much smaller recordings, at 30 pictures a second instead of 60
+    if raw.get("video_fps") == 60:   # the old default
+        raw["video_fps"] = 30
     raw["config_version"] = CONFIG_VERSION
     tmp = CONFIG_PATH.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")

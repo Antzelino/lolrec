@@ -74,7 +74,7 @@ def fake_recording(name: str, args: list) -> Path:
     return f
 
 
-_IGNORE = shutil.ignore_patterns("__pycache__", "games", "cache", "logs", "config.json", "tests", ".git", "*.zip", "build", "dist")
+_IGNORE = shutil.ignore_patterns("__pycache__", "games", "cache", "logs", "config.json", "tests", ".git", "*.zip", "build", "dist", "library")
 
 
 def fresh_project():
@@ -103,5 +103,6 @@ def project_from_library(slot: int, library: Path) -> Path:
         shutil.rmtree(proj)
     shutil.copytree(ROOT, proj, ignore=_IGNORE)
     shutil.copytree(library, proj / "games")
+    shutil.copytree(library.parent / "library", proj / "library")     # the games' data (see lolrec/storage.py)
     (proj / "config.json").write_text(json.dumps(test_config(proj, viewer_port(slot))))
     return proj

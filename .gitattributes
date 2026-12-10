@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# bash and patch need Unix line endings
+tools/ffmpeg-build/*.sh text eol=lf
+tools/ffmpeg-build/*.patch text eol=lf

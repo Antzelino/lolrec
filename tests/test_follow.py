@@ -1,9 +1,8 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, WORK, PROJ, SHOTS, BASE, ffmpeg, fresh_project
+from common import SHOTS, BASE, ffmpeg
 FFMPEG = ffmpeg()
-import json, re
 from playwright.sync_api import sync_playwright
 res=[]
 def ok(c,m): res.append(c); print(("PASS " if c else "FAIL ")+m)

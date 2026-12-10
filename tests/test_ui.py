@@ -3,10 +3,9 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, WORK, PROJ, SHOTS, BASE, UNWRITABLE, ffmpeg, fresh_project
+from common import PROJ, SHOTS, BASE, ffmpeg
 FFMPEG = ffmpeg()
-import requests
-import json, re, subprocess, time
+import json, re
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -33,7 +32,7 @@ with sync_playwright() as p:
     names = pg.eval_on_selector_all("#chips .tog", "e => e.map(x => x.textContent.trim())")
     ok(len(pg.query_selector_all("#glist .item")) == 3, "3 games in the list")
     pg.wait_for_timeout(600); pg.screenshot(path=str(SHOTS / "ui_main.png"))
-    _off = json.loads(next((PROJ / "games").glob("*KaiSa/game.json")).read_text())["video"]["offset"]
+    _off = json.loads(next((PROJ / "library/games").glob("*KaiSa.json")).read_text(encoding="utf-8"))["video"]["offset"]
     ok(abs(V("v.currentTime") - _off) < 0.05, f"a game opens at game second 0, skipping the loading screen (video t={V('v.currentTime'):.2f}, offset {_off})")
     ok("game 0:00" in pg.inner_text("#clock") or "game -" not in pg.inner_text("#clock"), "clock does not show negative game time: " + pg.inner_text("#clock"))
     n_mine = len(pg.query_selector_all("#lanes .mk"))
@@ -49,7 +48,7 @@ with sync_playwright() as p:
 
     # ---------- 5: video offset (loading screen) => timeline starts at game second 0
     off = V("0") or 0
-    meta = json.loads(next((PROJ / "games").glob("*KaiSa/game.json")).read_text())["video"]
+    meta = json.loads(next((PROJ / "library/games").glob("*KaiSa.json")).read_text(encoding="utf-8"))["video"]
     ok(meta["offset"] > 2.0, f"stored offset {meta['offset']} (>0 = video begins before game second 0)")
 
     # ---------- 2: clicking / dragging the timeline, incl. the padding at the far left
@@ -81,15 +80,15 @@ with sync_playwright() as p:
        f"the playhead stays visible at the far left edge (box {phb}, lanes start at {lanes['x']:.0f})")
     pg.screenshot(path=str(SHOTS / "ui_playhead_left.png"), clip={"x": lanes["x"] - 20, "y": lanes["y"] - 40, "width": 300, "height": 140})
 
-    # hover precision: tooltip shows ms and is frame-aligned (60 fps => k/60 - offset)
+    # hover precision: tooltip shows ms and is frame-aligned (30 fps => k/30 - offset)
     pg.mouse.move(lanes["x"] + lanes["width"] * 0.9, lanes["y"] + 60); pg.wait_for_timeout(100)
     tip = pg.inner_text("#tip").split("\n")[0]
     m = re.fullmatch(r"(\d+):(\d\d)\.(\d{3})", tip.strip()); ok(bool(m), f"hover shows m:ss.mmm -> {tip!r}")
     secs = int(m[1]) * 60 + int(m[2]) + int(m[3]) / 1000
-    frame = (secs + meta["offset"]) * 60
+    frame = (secs + meta["offset"]) * 30
     ok(abs(frame - round(frame)) < 0.07, f"that time is frame-aligned (frame index {frame:.3f})")
     pg.mouse.move(lanes["x"] + lanes["width"] * 0.9, lanes["y"] + 60); pg.mouse.down(); pg.mouse.up(); pg.wait_for_timeout(500)
-    ok(abs(V("v.currentTime") - round(frame) / 60 - 0.5 / 60 + 0.5 / 60) < 0.02 or abs(V("v.currentTime") * 60 - (round(frame) + 0.5)) < 0.6, "clicking seeks to that exact frame")
+    ok(abs(V("v.currentTime") - round(frame) / 30) < 0.04 or abs(V("v.currentTime") * 30 - (round(frame) + 0.5)) < 0.6, "clicking seeks to that exact frame")
 
     # marker hover + click-to-jump
     pg.click("#tgOthers"); pg.click("#tgOthers")
@@ -143,9 +142,9 @@ with sync_playwright() as p:
     pg.keyboard.press(" "); pg.wait_for_timeout(100)
     pg.evaluate("document.getElementById('video').pause()"); pg.keyboard.press("."); pg.wait_for_timeout(250)
     t0 = V("v.currentTime"); pg.keyboard.press("."); pg.wait_for_timeout(250)
-    ok(abs((V("v.currentTime") - t0) - 1 / 60) < 0.001, f"'.' steps exactly one frame ({(V('v.currentTime') - t0) * 1000:.2f} ms)")
+    ok(abs((V("v.currentTime") - t0) - 1 / 30) < 0.001, f"'.' steps exactly one frame ({(V('v.currentTime') - t0) * 1000:.2f} ms)")
     t1 = V("v.currentTime"); pg.keyboard.press(","); pg.wait_for_timeout(250)
-    ok(abs((t1 - V("v.currentTime")) - 1 / 60) < 0.001, f"',' steps back exactly one frame ({(t1 - V('v.currentTime')) * 1000:.2f} ms)")
+    ok(abs((t1 - V("v.currentTime")) - 1 / 30) < 0.001, f"',' steps back exactly one frame ({(t1 - V('v.currentTime')) * 1000:.2f} ms)")
 
     b.close()
 

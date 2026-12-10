@@ -173,8 +173,8 @@ class Watcher:
                 status.set_state("waiting")
                 stats, via_process = self._wait_for_game(cfg, lc)
                 session = self._record_one(cfg, lc, stats, via_process)
-                if session is not None and session.folder is not None:
-                    removed = prune(cfg, protect={session.folder.name})
+                if session is not None and session.id is not None:
+                    removed = prune(cfg, protect={session.id})
                     for r in removed:
                         log(f"Clean-up: deleted old game {r['id']} ({r['size'] / 1e6:.0f} MB).")
                     if self.once or self.stop.is_set():

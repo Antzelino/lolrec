@@ -1,0 +1,193 @@
+lolrec: gfxcapture takes only as many pictures from Windows as max_framerate needs.
+
+Windows 10 has no "minimum update interval" for a capture, so it hands over one picture per screen refresh (144 a second on
+a 144 Hz screen) and the stock filter copies and converts every one. This costs the game frames. With this patch the
+surplus is released untouched and, at 33 fps or less on a screen of 100 Hz or more, the frame pool has one buffer that is
+kept until shortly before the next picture is due, so Windows does not even copy the others.
+
+--- a/libavfilter/vsrc_gfxcapture_winrt.cpp	2026-12-10 04:35:26.543759500 +0100
++++ b/libavfilter/vsrc_gfxcapture_winrt.cpp	2026-12-10 04:35:30.817822200 +0100
+@@ -128,6 +128,12 @@
+ 
+     SizeInt32 cap_size { 0, 0 };
+     RECT client_area_offsets { 0, 0, 0, 0 };
++
++    // lolrec pacing: with "hold", the one buffer of the pool is kept until shortly before the next picture is due, so
++    // Windows copies no more pictures than are used
++    int pool_size { CAPTURE_POOL_SIZE };
++    bool hold { false };
++    ComPtr<IDirect3D11CaptureFrame> held;
+ };
+ 
+ struct GfxCaptureContextD3D {
+@@ -165,6 +171,12 @@
+ 
+     int64_t first_pts { 0 };
+     int64_t last_pts { 0 };
++
++    // lolrec pacing (see process_frame_if_exists); times are in 100 ns
++    int64_t pace_start { 0 };       // when the first picture was taken
++    int64_t pace_slot { -1 };       // the last picture handed on, counted in 1/max_framerate from pace_start
++    int64_t pace_early { 100000 };  // how long before the next one is due Windows is given the buffer back
++    HANDLE pace_timer { nullptr };
+ };
+ 
+ template <typename T>
+@@ -246,6 +258,7 @@
+         }
+     }
+ 
++    wgctx->held.Reset();
+     wgctx->capture_session.Reset();
+     wgctx->frame_pool.Reset();
+     wgctx->capture_item.Reset();
+@@ -353,7 +366,25 @@
+     CHECK_HR_RET(ctx->fn.CreateDirect3D11DeviceFromDXGIDevice(dxgi_device.Get(), &wgctx->d3d_device));
+ 
+     CHECK_HR_RET(get_activation_factory<IDirect3D11CaptureFramePoolStatics2>(ctx, RuntimeClass_Windows_Graphics_Capture_Direct3D11CaptureFramePool, &frame_pool_statics));
+-    CHECK_HR_RET(frame_pool_statics->CreateFreeThreaded(wgctx->d3d_device.Get(), fmt, CAPTURE_POOL_SIZE, wgctx->cap_size, &wgctx->frame_pool));
++    // Holding the buffer back needs a screen that refreshes much faster than max_framerate (a picture arrives two or
++    // three refreshes after the buffer is free) and a fine timer.
++    {
++        HMONITOR monitor = ctx->capture_hwnd ? MonitorFromWindow(ctx->capture_hwnd, MONITOR_DEFAULTTOPRIMARY)
++                                             : ctx->capture_hmonitor;
++        MONITORINFOEXW info = {};
++        DEVMODEW dm = {};
++        info.cbSize = sizeof(info);
++        dm.dmSize = sizeof(dm);
++        wgctx->hold = av_cmp_q(cctx->frame_rate, AVRational{33, 1}) <= 0 &&
++                      GetMonitorInfoW(monitor, &info) &&
++                      EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency >= 100;
++        if (wgctx->hold && !ctx->pace_timer)
++            ctx->pace_timer = CreateWaitableTimerExW(NULL, NULL, 0x00000002 /* high resolution */, TIMER_ALL_ACCESS);
++        wgctx->hold = wgctx->hold && ctx->pace_timer;
++        wgctx->pool_size = wgctx->hold ? 1 : CAPTURE_POOL_SIZE;
++    }
++
++    CHECK_HR_RET(frame_pool_statics->CreateFreeThreaded(wgctx->d3d_device.Get(), fmt, wgctx->pool_size, wgctx->cap_size, &wgctx->frame_pool));
+     CHECK_HR_RET(wgctx->frame_pool->CreateCaptureSession(wgctx->capture_item.Get(), &wgctx->capture_session));
+ 
+     if (SUCCEEDED(wgctx->capture_session.As(&session2))) {
+@@ -377,6 +408,8 @@
+         TimeSpan ivl = { av_rescale_q(1, av_inv_q(cctx->frame_rate), AVRational{1, TIMESPAN_RES}) };
+         if (FAILED(session5->put_MinUpdateInterval(ivl))) {
+             av_log(avctx, AV_LOG_WARNING, "Failed setting minimum update interval, framerate may be limited\n");
++        } else {
++            wgctx->hold = false;   // Windows limits the rate itself
+         }
+     } else {
+         av_log(avctx, AV_LOG_WARNING, "Setting minimum update interval unavailable, framerate may be limited\n");
+@@ -466,7 +499,7 @@
+         if (cctx->out_fmt != AV_PIX_FMT_BGRA)
+             fmt = DirectXPixelFormat::DirectXPixelFormat_R16G16B16A16Float;
+ 
+-        CHECK_HR_RET(wgctx->frame_pool->Recreate(wgctx->d3d_device.Get(), fmt, CAPTURE_POOL_SIZE, frame_size));
++        CHECK_HR_RET(wgctx->frame_pool->Recreate(wgctx->d3d_device.Get(), fmt, wgctx->pool_size, frame_size));
+         wgctx->cap_size = frame_size;
+ 
+         int ret = wgc_calculate_client_area(avctx);
+@@ -983,6 +1016,9 @@
+     av_buffer_unref(&ctx->frames_ref);
+     av_buffer_unref(&ctx->device_ref);
+ 
++    if (ctx->pace_timer)
++        CloseHandle(ctx->pace_timer);
++
+     delete ctx;
+     cctx->ctx = nullptr;
+ }
+@@ -1410,11 +1446,39 @@
+         ComPtr<ID3D11Texture2D> frame_texture;
+         TimeSpan frame_time = { 0 };
+ 
+-        int res = wgc_try_get_next_frame(avctx, capture_frame);
+-        if (res < 0)
+-            return res;
++        std::unique_ptr<GfxCaptureContextWgc> &wgctx = ctx->wgc;
++        const AVRational timespan = AVRational{1, TIMESPAN_RES};
++
++        wgctx->held.Reset();   // lolrec pacing: give the buffer back, so Windows copies the next picture into it
+ 
+-        CHECK_HR_RET(capture_frame->get_SystemRelativeTime(&frame_time));
++        // lolrec pacing: without it Windows hands out a picture for every screen refresh, and all of them are converted
++        // although max_framerate (and "-r") keep only some. Use the first picture of each 1/max_framerate and release
++        // the others untouched.
++        for (;;) {
++            int res = wgc_try_get_next_frame(avctx, capture_frame);
++            if (res < 0)
++                return res;
++
++            CHECK_HR_RET(capture_frame->get_SystemRelativeTime(&frame_time));
++
++            if (!ctx->pace_start)
++                ctx->pace_start = frame_time.Duration;
++            int64_t slot = av_rescale_q_rnd(frame_time.Duration - ctx->pace_start, timespan, av_inv_q(cctx->frame_rate),
++                                            AV_ROUND_NEAR_INF);
++            if (slot > ctx->pace_slot) {
++                if (wgctx->hold && ctx->pace_slot >= 0) {
++                    // a missed picture means the buffer was given back too late for this screen: give it back earlier
++                    if (slot > ctx->pace_slot + 1)
++                        ctx->pace_early = FFMIN(ctx->pace_early + 30000,
++                                                av_rescale_q(1, av_inv_q(cctx->frame_rate), timespan));
++                    else
++                        ctx->pace_early = FFMAX(ctx->pace_early - 500, 100000);
++                }
++                ctx->pace_slot = slot;
++                break;
++            }
++            capture_frame.Reset();
++        }
+ 
+         CHECK_HR_RET(capture_frame->get_Surface(&capture_surface));
+         CHECK_HR_RET(capture_surface.As(&dxgi_interface_access));
+@@ -1429,7 +1493,10 @@
+ 
+         frame->pts = frame_time.Duration;
+ 
+-        return render_capture_to_frame(avctx, frame, frame_texture);
++        int rendered = render_capture_to_frame(avctx, frame, frame_texture);
++        if (wgctx->hold)
++            wgctx->held = capture_frame;
++        return rendered;
+     });
+     if (ret < 0)
+         return ret;
+@@ -1459,6 +1526,28 @@
+     return ff_filter_frame(outlink, frame);
+ }
+ 
++// lolrec pacing: while the pool's buffer is held, sleep until shortly before the next picture is due
++static void pace_wait(AVFilterContext *avctx)
++{
++    GfxCaptureContext *cctx = CCTX(avctx->priv);
++    GfxCaptureContextCpp *ctx = cctx->ctx;
++    const AVRational timespan = AVRational{1, TIMESPAN_RES};
++    LARGE_INTEGER now, freq, delay;
++
++    QueryPerformanceCounter(&now);
++    QueryPerformanceFrequency(&freq);
++
++    // a picture's SystemRelativeTime is the performance counter in 100 ns
++    int64_t due = ctx->pace_start + av_rescale_q(ctx->pace_slot + 1, av_inv_q(cctx->frame_rate), timespan);
++    int64_t wait = due - ctx->pace_early - av_rescale(now.QuadPart, TIMESPAN_RES64, freq.QuadPart);
++    if (wait <= 0)
++        return;
++
++    delay.QuadPart = -FFMIN(wait, TIMESPAN_RES64 / 10);
++    if (SetWaitableTimer(ctx->pace_timer, &delay, 0, NULL, NULL, FALSE))
++        WaitForSingleObject(ctx->pace_timer, 200);
++}
++
+ static int gfxcapture_activate(AVFilterContext *avctx)
+ {
+     AVFilterLink *outlink = avctx->outputs[0];
+@@ -1475,6 +1564,9 @@
+     if (!ff_outlink_frame_wanted(outlink))
+         return FFERROR_NOT_READY;
+ 
++    if (wgctx->hold && wgctx->held)
++        pace_wait(avctx);
++
+     for (;;) {
+         uint64_t last_seq = wgctx->frame_seq;
+ 

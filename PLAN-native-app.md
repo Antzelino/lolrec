@@ -5,35 +5,29 @@ click away. No other program to babysit, no console windows, no "run this, then 
 
 ## Done (Dec 2026)
 
-- **One background app with a tray icon** (`Start lolrec.bat`, Start menu, start with Windows): recorder + viewer server + tray
+- **One background app with a tray icon** (`Start lolrec.bat` or the exe, starts with Windows): recorder + viewer server + tray
   in one process, automatic package install, self-restart on code changes (never during a game), crash recovery.
 - **A notification when a game is saved**; clicking it opens the game. (The old "After a game" setting with several choices was
   never built; there is just the notification.)
-- **Own recording instead of OBS** (`lolrec/capture.py`): ffmpeg window capture + hardware encoding for the picture, WASAPI
-  loopback of the speakers for the sound. No OBS, no passwords, nothing to set up.
-- **A portable one-file `lolrec.exe`** (`build.py`): see item 1 below for what is left (size).
-- **League-only sound** instead of everything on the speakers (process loopback, no extra package).
+- **Own recording instead of OBS** (`lolrec/capture.py`): ffmpeg window capture + hardware encoding for the picture, and only
+  League's own sound (Windows' process loopback, no extra package). No OBS, no passwords, nothing to set up.
+- **A portable one-file `lolrec.exe`, and a small one** (the owner's golden standard is **File Pilot**: a single small
+  executable, only what is necessary to run, no installer needed). `py build.py` -> `dist/lolrec.exe`, **19 MB** (53 MB with
+  the standard ffmpeg): Python + packages + `web/` + our own slim ffmpeg (`tools/ffmpeg-build`, 11 MB, built with MSYS2, only
+  what lolrec uses). It runs on a PC with nothing installed; data lives in `%LOCALAPPDATA%\lolrec` (same as a checkout), games
+  in `Videos\lolrec` by default; no pip, no self-restart; the first start adds the start-up entry (no Start-menu entry: that is
+  for the installer); leftovers in Temp from a killed copy are removed. The `package` test suite builds the exe and runs it
+  alone in an empty folder (starts, viewer, records a game, makes a clip, one copy only, crash recovery).
 - **Own window** instead of a browser tab: Edge (or Chrome) in "app" mode with a profile of its own (`lolrec/winsys.py`).
   This replaced the sketch of using `pywebview`/WebView2: it needs no extra package and gives the same result.
 
 ## What is left, in order of payoff
 
-### 1. One portable executable - first version done, now: make it small
-Golden standard (the owner's words): **File Pilot** - a single small executable, only what is necessary to run, no installer
-needed.
-
-**Done (Dec 2026)**: `py build.py` -> `dist/lolrec.exe`, one file, **19 MB** (53 MB with the standard ffmpeg), Python + packages
-+ `web/` + our own slim ffmpeg inside, runs on a PC with nothing installed; data lives in `%LOCALAPPDATA%\lolrec` (same as a checkout), games in `Videos\lolrec` by default; no pip, no self-restart;
-the first start adds the start-up entry (no Start-menu entry: that is for the installer); leftovers in Temp from a killed copy are removed. The slim ffmpeg
-(`tools/ffmpeg-build`, 11 MB, built with MSYS2) has only what lolrec uses. The `package` test suite builds the exe and runs it
-alone in an empty folder (starts, viewer, records a game, makes a clip, one copy only, crash recovery).
-
-**Left**
+### 1. Ready to share: an installer, then updates
 - Not tested on this PC: the slim ffmpeg's AMD (AMF) and Intel (QSV) encoders (they are built in; only NVENC could be tried).
-- A little more: check what else in the 19 MB can go (Python modules, flask extras); more is not needed for now.
 - One-file unpacks ~30 MB into Temp on every start (was 124 MB): fine for now.
 - **Later, a minimal installer** wrapped around the exe (per-user, no admin rights): Start-menu entry, start with Windows,
-  uninstaller. It must never touch the games folder or `%LOCALAPPDATA%\lolrec` (settings, cache).
+  uninstaller. It must never touch the games folder or `%LOCALAPPDATA%\lolrec` (settings, game and clip data, cache).
 - Updates: an update check on start against a releases page comes after the installer, not before.
 - Known caveat: single-file PyInstaller programs are sometimes flagged by antivirus software; code-signing would fix that.
 

@@ -12,15 +12,13 @@ from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory
 from werkzeug.serving import ThreadedWSGIServer
-from werkzeug.utils import safe_join
 
 from lolrec import clips as clipmod
 from lolrec import icon, icons, status, winsys
 from lolrec.config import BUNDLE, DATA, load_config, update_config
 from lolrec.ffmpegutil import find_ffmpeg, probe
-from lolrec.storage import (delete_game, iter_games, library_path, plan_prune, prune, safe_game_dir,
+from lolrec.storage import (delete_game, find_game, iter_games, library_path, plan_prune, prune, save_game,
                             summarize, upgrade_games, usage)
-from lolrec.util import read_json, write_json_atomic
 
 WEB = BUNDLE / "web"
 app = Flask(__name__, static_folder=str(WEB), static_url_path="/static")
@@ -91,8 +89,7 @@ def api_config():
 
 @app.get("/api/games")
 def api_games():
-    lib = library_path(cfg())
-    return jsonify([summarize(g, lib) for _, g in iter_games(lib)])
+    return jsonify([summarize(g) for _, g in iter_games(library_path(cfg()))])
 
 
 @app.get("/api/storage")
@@ -100,40 +97,36 @@ def api_storage():
     return jsonify(usage(cfg()))
 
 
+def _game_or_404(gid):
+    game = find_game(library_path(cfg()), gid)
+    if not game:
+        abort(404)
+    return game
+
+
 @app.get("/api/games/<gid>")
 def api_game(gid):
-    lib = library_path(cfg())
-    d = safe_game_dir(lib, gid)
-    if not d:
-        abort(404)
-    game = read_json(d / "game.json")
-    game["id"] = gid
+    game = _game_or_404(gid)
     v = game.get("video")
     if v and (not v.get("fps") or not v.get("duration")):  # games recorded by an older version
-        info = probe(d / v["file"])
+        info = probe(game["_video"])
         if info.get("fps") or info.get("duration"):
             v["fps"] = round(info["fps"], 3) if info.get("fps") else v.get("fps")
             v["duration"] = round(info["duration"], 3) if info.get("duration") else v.get("duration")
             try:
-                write_json_atomic(d / "game.json", game | {"id": gid})
+                save_game(game)
             except OSError:
                 pass
-    game["status"] = summarize({**game, "_mtime": (d / "game.json").stat().st_mtime})["status"]
-    return jsonify(game)
+    game["status"] = summarize(game)["status"]
+    return jsonify({k: v for k, v in game.items() if not k.startswith("_")})
 
 
 @app.delete("/api/games/<gid>")
 def api_delete_game(gid):
-    lib = library_path(cfg())
-    d = safe_game_dir(lib, gid)
-    if not d:
-        abort(404)
-    game = read_json(d / "game.json")
-    game["_mtime"] = (d / "game.json").stat().st_mtime
-    if summarize({**game, "id": gid})["status"] == "recording":
+    if summarize(_game_or_404(gid))["status"] == "recording":
         return err("this game is still being recorded", 409)
     try:
-        freed = delete_game(lib, gid)
+        freed = delete_game(library_path(cfg()), gid)
     except OSError as e:
         return err(str(e), 409)
     return jsonify({"deleted": gid, "freedBytes": freed})
@@ -141,25 +134,15 @@ def api_delete_game(gid):
 
 @app.get("/api/games/<gid>/video")
 def api_video(gid):
-    d = safe_game_dir(library_path(cfg()), gid)
-    if not d:
-        abort(404)
-    video = read_json(d / "game.json").get("video")
+    video = _game_or_404(gid)["_video"]
     if not video:
         abort(404)
-    path = safe_join(str(d), video["file"])
-    if path is None or not Path(path).is_file():
-        abort(404)
-    return send_file(path, conditional=True)  # conditional => HTTP Range, so seeking works
+    return send_file(video, conditional=True)  # conditional => HTTP Range, so seeking works
 
 
 @app.post("/api/games/<gid>/reveal")
 def api_reveal_game(gid):
-    d = safe_game_dir(library_path(cfg()), gid)
-    if not d:
-        abort(404)
-    video = read_json(d / "game.json").get("video")
-    target = d / video["file"] if video and (d / video["file"]).exists() else d / "game.json"
+    target = _game_or_404(gid)["_video"] or library_path(cfg())
     try:
         clipmod.reveal(target)
     except Exception as e:
@@ -219,7 +202,7 @@ def api_job(jid):
 
 def _clip_or_404(cid):
     files = clipmod.clip_files(cfg(), cid)
-    if not files or not files[0].is_file():
+    if not files:
         abort(404)
     return files
 
@@ -244,6 +227,17 @@ def api_clip_delete(cid):
     _clip_or_404(cid)
     clipmod.delete_clip(cfg(), cid)
     return jsonify({"deleted": cid})
+
+
+@app.post("/api/clips/<cid>/rename")
+def api_clip_rename(cid):
+    _clip_or_404(cid)
+    b = request.get_json(silent=True) or {}
+    try:
+        meta = clipmod.rename_clip(cfg(), cid, str(b.get("name") or ""))
+    except clipmod.ClipError as e:
+        return err(str(e), 409)
+    return jsonify(meta)
 
 
 @app.post("/api/clips/<cid>/reveal")

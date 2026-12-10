@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, WORK, PROJ, SHOTS, BASE, UNWRITABLE, DESKTOP_LOG, ffmpeg, fresh_project
+from common import PROJ, BASE, UNWRITABLE, DESKTOP_LOG, ffmpeg
 FFMPEG = ffmpeg()
 import json, requests, shutil, time
 from pathlib import Path
@@ -17,7 +17,7 @@ ok(g[0]["pentas"] == 1 and g[0]["status"] == "complete", "newest game has the pe
 ok(requests.delete(B + "/api/games/" + g[2]["id"]).status_code == 403, "DELETE without X-LolRec header is refused")
 ok(requests.delete(B + "/api/games/" + g[2]["id"], headers={**H, "Origin": "http://evil.example"}).status_code == 403, "DELETE from a foreign Origin is refused")
 ok(requests.get(B + "/api/games", headers={"Host": "evil.example:8799"}).status_code == 403, "foreign Host header (DNS rebinding) is refused")
-ok((lib / g[2]["id"]).exists(), "nothing was deleted by the refused requests")
+ok((lib / (g[2]["id"] + ".mp4")).exists(), "nothing was deleted by the refused requests")
 ok(requests.get(B + "/api/games/..%2F..%2Fconfig.json").status_code == 404, "path traversal -> 404")
 ok(requests.delete(B + "/api/games/..", headers=H).status_code in (404, 405), "delete '..' refused")
 
@@ -35,25 +35,25 @@ ok(all("keep" not in x for x in g), "no 'keep' field in game summaries")
 
 # --- game mode names: the API's internal code ("KIWI") is shown as the real name, unknown codes as they are
 def set_mode(gid, code):
-    f = lib / gid / "game.json"; j = json.loads(f.read_text(encoding="utf-8")); j["gameMode"] = code
+    f = PROJ / "library/games" / f"{gid}.json"; j = json.loads(f.read_text(encoding="utf-8")); j["gameMode"] = code
     f.write_text(json.dumps(j), encoding="utf-8")
 set_mode(g[1]["id"], "KIWI"); set_mode(g[2]["id"], "ZZNEWMODE")
 gm = {x["id"]: x for x in requests.get(B + "/api/games").json()}
 ok(gm[g[1]["id"]]["mode"] == "ARAM Mayhem" and gm[g[1]["id"]]["modeCode"] == "KIWI", f"KIWI is shown as ARAM Mayhem: {gm[g[1]['id']]['mode']!r}")
 ok(gm[g[2]["id"]]["mode"] == "ZZNEWMODE", "an unknown mode code is shown unchanged")
 ok(gm[g[0]["id"]]["mode"] == "ARAM", "ARAM stays ARAM")
-ok(json.loads((lib / g[1]["id"] / "game.json").read_text(encoding="utf-8"))["gameMode"] == "KIWI", "the saved game keeps the raw code")
+ok(json.loads((PROJ / "library/games" / (g[1]["id"] + ".json")).read_text(encoding="utf-8"))["gameMode"] == "KIWI", "the saved game keeps the raw code")
 st = requests.get(B + "/api/settings").json()
 ok("record_modes" not in st and "start_on_loading_screen" not in st and "psutil" not in st,
    "the removed Recording settings are gone from the settings API")
 ok(requests.get(B + "/api/config").json()["seekLead"] == 3, "jump-back default is 3 s")
 # an older config.json (v2) that still has the removed settings is cleaned up automatically, other values kept
 cf = PROJ / "config.json"; old_cfg = json.loads(cf.read_text(encoding="utf-8"))
-cf.write_text(json.dumps({**old_cfg, "config_version": 2, "start_on_loading_screen": False, "record_modes": ["ARAM"], "clip_before_seconds": 4,
+cf.write_text(json.dumps({**old_cfg, "config_version": 2, "video_fps": 60, "start_on_loading_screen": False, "record_modes": ["ARAM"], "clip_before_seconds": 4,
                                  "obs": {"host": "localhost", "port": 4455, "password": "secret"}, "obs_autostart": True, "remux_mkv_to_mp4": True}), encoding="utf-8")
 requests.get(B + "/api/settings")
 new_cfg = json.loads(cf.read_text(encoding="utf-8"))
-ok(new_cfg["config_version"] == 4 and "start_on_loading_screen" not in new_cfg and "record_modes" not in new_cfg
+ok(new_cfg["config_version"] == 5 and new_cfg.get("video_fps") == 30 and "start_on_loading_screen" not in new_cfg and "record_modes" not in new_cfg
    and not {"obs", "obs_autostart", "remux_mkv_to_mp4"} & set(new_cfg)
    and new_cfg["clip_before_seconds"] == 4 and new_cfg["library_dir"] == old_cfg["library_dir"],
    "old config.json: the removed settings (Recording, OBS) are dropped, everything else is kept")
@@ -69,11 +69,13 @@ plan = requests.get(B + "/api/cleanup/plan").json()
 ok(newest not in [p["id"] for p in plan["games"]] and len(plan["games"]) == 2, "a tiny size limit never plans the newest game")
 requests.post(B + "/api/settings", headers=H, json={"max_total_gb": 0, "max_games": 2})
 r = requests.post(B + "/api/cleanup", headers=H).json()
-ok(r["deleted"] == 1 and not (lib / oldest).exists() and (lib / mid).exists() and (lib / newest).exists(), f"cleanup deleted exactly the oldest game: {r}")
+video = lambda gid: lib / f"{gid}.mp4"
+record = lambda gid: PROJ / "library/games" / f"{gid}.json"
+ok(r["deleted"] == 1 and not video(oldest).exists() and not record(oldest).exists() and video(mid).exists() and video(newest).exists(), f"cleanup deleted exactly the oldest game: {r}")
 ok(requests.get(B + "/api/storage").json()["games"] == 2, "storage usage reports 2 games")
 
 # --- manual delete
-ok(requests.delete(f"{B}/api/games/{mid}", headers=H).status_code == 200 and not (lib / mid).exists(), "manual delete removes the folder")
+ok(requests.delete(f"{B}/api/games/{mid}", headers=H).status_code == 200 and not video(mid).exists() and not record(mid).exists(), "manual delete removes the video and its data")
 ok(requests.delete(f"{B}/api/games/{mid}", headers=H).status_code == 404, "deleting again -> 404")
 requests.post(B + "/api/settings", headers=H, json={"max_games": 0, "max_total_gb": 0})
 
@@ -90,6 +92,47 @@ r = requests.post(B + "/api/games/%s/reveal" % newest, headers=H)
 logged = DESKTOP_LOG.read_text(encoding="utf-8") if DESKTOP_LOG.exists() else ""
 ok(r.status_code == 200 and logged.startswith("reveal\t") and newest in logged,
    f"Show in folder asks for the right game, and under the tests it only logs (no real Explorer window): {logged.strip()!r}")
+
+# --- the games folder holds only videos; data lives in lolrec's data folder
+ok(sorted(p.name for p in lib.iterdir() if p.is_file()) == [f"{newest}.mp4"], f"only the video is in the games folder: {[p.name for p in lib.iterdir()]}")
+def rename(src, dst):     # (the test viewer may hold the video for a moment after serving it)
+    for _ in range(50):
+        try:
+            return src.rename(dst)
+        except OSError:
+            time.sleep(0.1)
+    src.rename(dst)
+
+
+rename(lib / f"{newest}.mp4", lib / "my best game.mp4")
+now = requests.get(B + "/api/games").json()
+ok([x["id"] for x in now] == [newest] and len(requests.get(f"{B}/api/games/{newest}/video", headers={"Range": "bytes=0-10"}).content) == 11,
+   "a video renamed in Explorer is still its game")
+rename(lib / "my best game.mp4", lib.parent / "elsewhere.mp4")
+ok(requests.get(B + "/api/games").json() == [] and record(newest).exists(), "a video that is not in the folder hides its game, and keeps its data")
+rename(lib.parent / "elsewhere.mp4", lib / f"{newest}.mp4")
+ok(len(requests.get(B + "/api/games").json()) == 1, "...and it comes back with the video")
+ok(requests.get(B + "/api/games/..%2F..%2Fconfig").status_code == 404, "game id path traversal -> 404")
+
+# --- a game saved by an earlier version (a folder with game.json + video.mp4) is moved over
+old = "2020-01-02_03-04-05_Ashe"
+(lib / old).mkdir()
+j = json.loads(record(newest).read_text(encoding="utf-8")); j.pop("folder"); j["video"] = {"file": "video.mp4", "offset": 1.0, "fps": 60, "duration": 20.0}
+(lib / old / "game.json").write_text(json.dumps(j), encoding="utf-8")
+shutil.copy(lib / f"{newest}.mp4", lib / old / "video.mp4")
+ids = [x["id"] for x in requests.get(B + "/api/games").json()]
+ok(ids == [newest, old] and video(old).exists() and record(old).exists() and not (lib / old).exists(), f"old layout: video to {old}.mp4, data to the data folder, empty folder gone")
+ok(requests.get(f"{B}/api/games/{old}").json()["video"]["file"] == f"{old}.mp4", "and it plays from its new place")
+# ... while its video is open (it cannot be moved then) it is listed all the same, and moved later
+old2 = "2020-01-01_00-00-00_Lux"
+(lib / old2).mkdir()
+(lib / old2 / "game.json").write_text(json.dumps(j), encoding="utf-8")
+shutil.copy(lib / f"{newest}.mp4", lib / old2 / "video.mp4")
+with open(lib / old2 / "video.mp4", "rb"):
+    ids = [x["id"] for x in requests.get(B + "/api/games").json()]
+    ok(old2 in ids and (lib / old2 / "video.mp4").exists(), "an old game whose video is in use is listed where it is")
+ids = [x["id"] for x in requests.get(B + "/api/games").json()]
+ok(old2 in ids and video(old2).exists() and not (lib / old2).exists(), "...and moved the next time")
 print("API TESTS OK")
 
 ok(requests.get(B + "/api/moments").status_code == 404, "moments endpoint removed")

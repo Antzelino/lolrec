@@ -75,7 +75,7 @@ def pump(seconds, flash_at=None, t_start=None, out=None):
         time.sleep(0.008)
 
 
-cfg = {"video_fps": 60, "video_height": 1080, "video_bitrate_mbps": 10, "loading_timeout_seconds": 20, "record_audio": True}
+cfg = {"video_fps": 30, "video_height": 1080, "video_bitrate_mbps": 10, "loading_timeout_seconds": 20, "record_audio": True}
 enc_file = PROJ / "cache" / "encoder.txt"
 win = (hwnd, rect.right, rect.bottom)
 
@@ -94,7 +94,7 @@ out = cap.stop()
 ok(out is not None and out.name == "video.mp4" and cap.problem is None, f"the finished video: {out} (problem: {cap.problem})")
 info = probe(out)
 ok((info["width"], info["height"]) == (rect.right // 2 * 2, rect.bottom // 2 * 2), f"the picture has the window's size: {info.get('width')}x{info.get('height')} (window {rect.right}x{rect.bottom})")
-ok(abs(info["fps"] - 60) < 1, f"constant 60 fps: {info['fps']}")
+ok(abs(info["fps"] - 30) < 1, f"constant 30 fps: {info['fps']}")
 ok(4.5 < info["duration"] < 8.5, f"duration {info['duration']:.1f} s for about 5-6 s of recording")
 ok(enc_file.exists() and enc_file.read_text().strip() in capture.ENCODERS, f"the encoder that worked is remembered: {enc_file.read_text().strip()}")
 meta = subprocess.run([ff, "-hide_banner", "-i", str(out)], capture_output=True, text=True).stderr
@@ -116,6 +116,18 @@ for ln in p.stderr.splitlines():
         pts = last
 ok(pts is not None and abs(pts - exp) < 0.25, f"the flash is in the video at {pts} s; the clock says {exp:.2f} s")
 ok(not (PROJ / "rec1" / "video.mkv").exists() and not (PROJ / "rec1" / "audio.mka").exists(), "temporary files are cleaned up")
+
+
+def new_pictures(video, since=0.0):
+    """How many pictures per second differ from the one before (the test window never stands still)."""
+    p = subprocess.run([full_ffmpeg(), "-hide_banner", "-ss", str(since), "-i", str(video), "-map", "0:v", "-vf",
+                        "mpdecimate=hi=256:lo=128:frac=0.001,showinfo", "-f", "null", "-"], capture_output=True, text=True)
+    t = [float(x) for x in re.findall(r"pts_time:([\d.]+)", p.stderr)]
+    return (len(t) - 1) / (t[-1] - t[0]) if len(t) > 1 and t[-1] > t[0] else 0.0
+
+
+rate = new_pictures(out, 1.0)
+ok(rate > 25, f"no stutter: {rate:.1f} new pictures a second at 30 fps")
 
 # ---- 1b. the sound: only the game's own. This test process is "the game" and plays 440 Hz (very quietly); another program
 # that has nothing to do with it plays 1000 Hz at the same time, and must not be in the recording.
@@ -195,14 +207,18 @@ cap2.start()
 t0 = time.monotonic()
 while time.monotonic() - t0 < 15 and not cap2.wait_for_picture(0.05):
     root.update()
-pump(2.5)
+pump(1.5)
+root.geometry(f"{W + 160}x{H + 90}")     # the window changes size in the middle of the recording
+pump(2.0)
 root.destroy()                       # the window is gone while ffmpeg still films it
 time.sleep(1.5)
 t = time.monotonic()
 out2 = cap2.stop()
 info2 = probe(out2) if out2 else {}
-ok(out2 is not None and info2.get("duration", 0) > 1.5 and time.monotonic() - t < 20,
+ok(out2 is not None and info2.get("duration", 0) > 2.5 and time.monotonic() - t < 20,
    f"closing the window does not lose the recording: {info2.get('duration')} s saved, stopped in {time.monotonic() - t:.1f} s")
+rate = new_pictures(out2, 2.5)     # (after the change; the sound runs on a little after the window is gone)
+ok(rate > 20, f"the picture goes on after the window changed size: {rate:.1f} new pictures a second")
 
 # ---- 3. a window that never appears: nothing is saved, and the reason is told
 cap3 = capture.Capture(dict(cfg, loading_timeout_seconds=1.5), PROJ / "rec3", finder=lambda: None, encoder_file=enc_file)

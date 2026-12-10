@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -12,8 +13,8 @@ from datetime import datetime
 from pathlib import Path
 
 from .ffmpegutil import find_ffmpeg, probe, run_ffmpeg
-from .storage import library_path, safe_game_dir
-from .util import read_json, test_desktop, write_json_atomic
+from .storage import CLIPS_DB, VideoFolder, find_game, library_path, plain_name
+from .util import log, read_json, test_desktop, write_json_atomic
 
 JOBS: dict = {}
 _LOCK = threading.Lock()
@@ -39,12 +40,69 @@ def safe_name(s: str) -> str:
     return s[:80]
 
 
-def clip_files(cfg, cid: str):
-    """(mp4, json, jpg) paths for clip id `cid`, or None if the id is not a plain file stem."""
-    if not cid or cid != Path(cid).name or cid in (".", ".."):
+# A clip is <clips folder>/<name>.mp4. Its record (<data>/library/clips/<id>.json) and thumbnail (.jpg) are in lolrec's
+# data folder; the id stays the same when the clip is renamed.
+
+def _record(cid: str) -> Path:
+    return CLIPS_DB / f"{cid}.json"
+
+
+def _thumb(cid: str) -> Path:
+    return CLIPS_DB / f"{cid}.jpg"
+
+
+def _save(meta: dict) -> None:
+    CLIPS_DB.mkdir(parents=True, exist_ok=True)
+    write_json_atomic(_record(meta["id"]), meta)
+
+
+def _locate(cid: str, videos: VideoFolder):
+    """(record, video file) of a clip that is in the folder, else None. The name shown is the file's name."""
+    try:
+        meta = read_json(_record(cid))
+        mp4 = videos.find(meta.get("file"), meta.get("bytes"))
+    except Exception:
         return None
+    if mp4 is None:
+        return None
+    meta["id"] = cid
+    if mp4.name != meta.get("file"):      # renamed outside lolrec: follow it
+        meta.update(file=mp4.name, name=mp4.stem)
+        try:
+            _save(meta)
+        except OSError:
+            pass
+    return meta, mp4
+
+
+def clip_files(cfg, cid: str):
+    """(mp4, record, thumbnail) paths of clip `cid`, or None if there is no such clip in the clips folder."""
+    if not plain_name(cid):
+        return None
+    adopt_old_clips(cfg)
+    hit = _locate(cid, VideoFolder(clips_dir(cfg)))
+    return (hit[1], _record(cid), _thumb(cid)) if hit else None
+
+
+def adopt_old_clips(cfg) -> None:
+    """Clips made by earlier versions have their .json and .jpg next to them: move those to lolrec's data folder."""
     d = clips_dir(cfg)
-    return d / f"{cid}.mp4", d / f"{cid}.json", d / f"{cid}.jpg"
+    for js in d.glob("*.json"):
+        mp4, jpg = js.with_suffix(".mp4"), js.with_suffix(".jpg")
+        try:
+            if not mp4.is_file():
+                continue
+            meta = read_json(js)
+            if "videoStart" not in meta:
+                continue          # some other program's file
+            cid = js.stem if not _record(js.stem).exists() else uuid.uuid4().hex[:12]
+            meta.update(id=cid, name=js.stem, file=mp4.name, bytes=mp4.stat().st_size)
+            _save(meta)
+            if jpg.is_file():
+                shutil.move(str(jpg), str(_thumb(cid)))
+            js.unlink()
+        except Exception as e:
+            log(f"(could not move the data of clip {js.stem} yet: {e})")
 
 
 # ------------------------------------------------------------------ encoding
@@ -126,7 +184,7 @@ def _thumbnail(clip: Path, jpg: Path, dur: float) -> None:
         pass
 
 
-def _run_job(job, cfg, src, game, gdir, start, end, name, quality, fps):
+def _run_job(job, cfg, src, game, start, end, name, quality, fps):
     try:
         with _ONE_AT_A_TIME:
             job["state"] = "running"
@@ -144,7 +202,7 @@ def _run_job(job, cfg, src, game, gdir, start, end, name, quality, fps):
             while (d / f"{stem}.mp4").exists():
                 stem = f"{base} ({n})"
                 n += 1
-            mp4, js, jpg = d / f"{stem}.mp4", d / f"{stem}.json", d / f"{stem}.jpg"
+            mp4, cid = d / f"{stem}.mp4", uuid.uuid4().hex[:12]
             part = d / f"{stem}.part"
             try:
                 over = _encode(src, part, ss, dur, quality, info, lambda p: job.__setitem__("progress", round(p, 3)))
@@ -155,12 +213,13 @@ def _run_job(job, cfg, src, game, gdir, start, end, name, quality, fps):
                         part.unlink()
                     except OSError:
                         pass
-            _thumbnail(mp4, jpg, dur)
-            meta = {"id": stem, "name": stem, "gameId": game.get("id"), "champion": champ,
+            CLIPS_DB.mkdir(parents=True, exist_ok=True)
+            _thumbnail(mp4, _thumb(cid), dur)
+            meta = {"id": cid, "name": stem, "file": mp4.name, "gameId": game.get("id"), "champion": champ,
                     "createdAt": datetime.now().isoformat(timespec="seconds"),
                     "videoStart": round(start, 3), "videoEnd": round(end, 3), "duration": round(dur, 3),
                     "quality": quality, "bytes": mp4.stat().st_size, "overTarget": bool(over)}
-            write_json_atomic(js, meta)
+            _save(meta)
             job["clip"] = meta
             job["progress"] = 1.0
             job["state"] = "done"
@@ -174,17 +233,12 @@ def start_clip(cfg, game_id, start, end, name, quality) -> str:
     if not find_ffmpeg():
         raise ClipError("ffmpeg was not found - restart lolrec (Quit in its tray menu, then start it again): it installs a copy automatically.")
     lib = library_path(cfg)
-    gdir = safe_game_dir(lib, game_id)
-    if not gdir:
+    game = find_game(lib, game_id)
+    if not game:
         raise ClipError("game not found")
-    game = read_json(gdir / "game.json")
-    game["id"] = game_id
-    video = game.get("video")
+    video, src = game.get("video"), game["_video"]
     if not video:
         raise ClipError("this game has no video")
-    src = gdir / video["file"]
-    if not src.is_file():
-        raise ClipError("the video file is missing")
     try:
         start, end = float(start), float(end)
     except (TypeError, ValueError):
@@ -206,7 +260,7 @@ def start_clip(cfg, game_id, start, end, name, quality) -> str:
             JOBS.pop(k, None)
         JOBS[job["id"]] = job
     threading.Thread(target=_run_job, daemon=True,
-                     args=(job, cfg, src, game, gdir, start, end, name, quality, video.get("fps"))).start()
+                     args=(job, cfg, src, game, start, end, name, quality, video.get("fps"))).start()
     return job["id"]
 
 
@@ -222,27 +276,51 @@ def busy() -> bool:
 # ------------------------------------------------------------------ the clip library
 
 def list_clips(cfg) -> list:
+    adopt_old_clips(cfg)
+    videos = VideoFolder(clips_dir(cfg))
     out = []
-    d = clips_dir(cfg)
-    for js in d.glob("*.json"):
-        try:
-            meta = read_json(js)
-        except Exception:
+    for js in CLIPS_DB.glob("*.json"):
+        hit = _locate(js.stem, videos)
+        if not hit:
             continue
-        mp4 = d / f"{js.stem}.mp4"
-        if not mp4.is_file():
-            continue
-        meta["id"] = js.stem
+        meta, mp4 = hit
         meta["bytes"] = mp4.stat().st_size
-        meta["hasThumb"] = (d / f"{js.stem}.jpg").is_file()
+        meta["hasThumb"] = _thumb(js.stem).is_file()
         out.append(meta)
     out.sort(key=lambda m: m.get("createdAt", ""), reverse=True)
     return out
 
 
+def rename_clip(cfg, cid: str, name: str) -> dict:
+    """Give a clip (and its file) a new name. Returns the updated record."""
+    files = clip_files(cfg, cid)
+    if not files:
+        raise ClipError("clip not found")
+    mp4 = files[0]
+    stem = safe_name(name)
+    if not stem:
+        raise ClipError("Type a name with letters or numbers.")
+    new = mp4.with_name(f"{stem}.mp4")
+    if new.name != mp4.name:
+        if new.exists() and not os.path.samefile(new, mp4):     # (changing only upper/lower case is fine)
+            raise ClipError(f'There is already a file called "{new.name}".')
+        for attempt in range(6):
+            try:
+                os.rename(mp4, new)
+                break
+            except OSError as e:
+                if attempt == 5:
+                    raise ClipError(f"Could not rename it (is the video still open somewhere?): {e.strerror or e}")
+                time.sleep(0.4)
+    meta = read_json(_record(cid))
+    meta.update(id=cid, name=stem, file=new.name)
+    _save(meta)
+    return meta
+
+
 def delete_clip(cfg, cid: str) -> bool:
     files = clip_files(cfg, cid)
-    if not files or not files[0].exists():
+    if not files:
         return False
     for p in files:
         for _ in range(5):

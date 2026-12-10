@@ -30,11 +30,20 @@ every point is answered (fixed, or explained why not).
   ctypes/COM, no package; the target is the owner of the filmed window) -> a second
   ffmpeg -> `audio.mka`, padded with silence by the clock (Windows sends nothing while it is silent). No fallback to the speakers: if it
   fails, `Capture.audio_problem` says why, the game is saved without sound and the viewer shows a warning. On stop both are joined into
-  `video.mp4` with `-c copy` (audio shifted by `audio_t0 - rec_start`). Every ffmpeg/PowerShell the app starts needs its own
+  `video.mp4` with `-c copy` (audio shifted by `audio_t0 - rec_start`).
+  **Cost and size** (measured Dec 2026, RTX 3070, 144 Hz): 30 fps (`video_fps`), NVENC p4 constant quality (`video_quality` 30,
+  `video_bitrate_mbps` is the ceiling) with B-frames + temporal AQ (`h264_nvenc_basic` without them for old cards) - about 750 MB
+  per 20 min against 1.5 GB before, same look. Windows 10 hands a capture one picture per screen refresh: our ffmpeg is patched
+  (`tools/ffmpeg-build/gfxcapture-pacing.patch`) to take only what is needed; unpatched ffmpeg (running from source with imageio's)
+  costs a little more. What is left is Windows itself compositing a captured game (~6% fps when the card is flat out and the game
+  was presenting straight to the screen, ~1% when it was composited anyway, 0 with a frame cap and headroom). Tried and not
+  better: Desktop Duplication (same cost), GPU priority, HEVC (4% smaller than this H.264, less compatible). The monitor must be
+  awake when measuring (asleep, Windows composes at 64 Hz and the numbers flatter). ffmpeg's `out_time` counts in decoding order,
+  so with B-frames `rec_start` is corrected by `REORDER_FRAMES`. Every ffmpeg/PowerShell the app starts needs its own
   `stdin` (`DEVNULL`/`PIPE`): under the launcher lolrec's stdin is a pipe it is reading, and an ffmpeg that inherits it
   freezes (games stuck at "Saving..."). If the video ffmpeg ends while the game is on, a new part (`video.1.mkv`) is started
   and the parts are joined with the concat demuxer. Recordings are never deleted on failure (game folder, or
-  `<library>/unfinished`). `rec_start` (monotonic time of video second 0) comes from
+  `<library>/unfinished/<id>/`). `rec_start` (monotonic time of video second 0) comes from
   ffmpeg's `-progress` reports. Files live in `<library>/.recording/<stamp>/` meanwhile. ffmpeg runs below-normal priority and
   inside a Windows job object, so it dies with lolrec. Facts learnt the hard way: `scale_d3d11` fails on this PC (so scaling is
   done by gfxcapture's own `width/height`); NVENC from BGRA converts with BT.601 *limited* range but ffmpeg tags the stream as RGB,
@@ -46,7 +55,10 @@ every point is answered (fixed, or explained why not).
   type = one `@analyzer` function; **bump `ANALYSIS_VERSION` whenever analyzer output changes** (games are re-analyzed on start).
 - `lolrec/names.py` - readable names for monsters/turrets/minions (`SRU_Red.8.1` -> Red Brambleback).
 - `lolrec/storage.py` - library listing/summaries, retention (one rule: keep everything / latest N games / at most N GB; oldest
-  first; the newest game and clips are never deleted), delete, usage.
+  first; the newest game and clips are never deleted), delete, usage. **The user's folders hold only videos**
+  (`<games>/<id>.mp4`, `<clips>/<name>.mp4`); records and thumbnails are in `config.DATA/library/{games,clips}`. A record is
+  shown only while its video is in the current folder (found by name, else by size = renamed). `adopt_old_games` /
+  `clips.adopt_old_clips` move the pre-Dec-2026 layout (`<id>/game.json` + `video.mp4`; clip `.json`/`.jpg` beside the video).
 - `lolrec/clips.py`, `ffmpegutil.py` - frame-accurate clip export (ffmpeg bundled via imageio-ffmpeg), size-target two-pass encode.
 - `lolrec/icons.py` - champion icons from Riot Data Dragon, cached in `cache/` by the server (the browser never contacts Riot).
 - `lolrec/config.py` - defaults + migration (`CONFIG_VERSION`). `config.json` (in the data folder) is the user's file: never commit or overwrite it.
@@ -81,7 +93,7 @@ every point is answered (fixed, or explained why not).
 - Removed on purpose (do not bring back unasked): Keep, Moments tab, "multikills at least" filter, Download/Drag buttons,
   the Settings "Recording" section (always records from the loading screen; always records every game mode),
   recorder.bat / viewer.bat / setup.bat (replaced by Start lolrec.bat and the automatic package install), OBS and
-  every OBS setting (replaced by `lolrec/capture.py`; the quality knobs are config-only: `video_fps`, `video_height`, `video_bitrate_mbps`, `record_audio`),
+  every OBS setting (replaced by `lolrec/capture.py`; the quality knobs are config-only: `video_fps`, `video_height`, `video_quality`, `video_bitrate_mbps`, `record_audio`),
   a "Pause recording" option (the whole game is always recorded so the timeline stays game time + offset), and any
   fallback capture of the whole monitor (a recording failure must be found and fixed, not hidden).
 - Packaging goal: a single small portable `lolrec.exe` with Python bundled (File Pilot is the size/simplicity example), a

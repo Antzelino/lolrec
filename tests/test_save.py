@@ -4,13 +4,12 @@
 - if the picture ends while the game is still on, it is started again and the parts are joined, keeping the timing;
 - if the video cannot be finished, the raw recording is kept."""
 import os
-import shutil
 import subprocess
 import sys
 import threading
 import time
 
-from common import PROJ, WORK, fresh_project
+from common import PROJ, fresh_project
 
 CHILD = "--under-launcher"
 

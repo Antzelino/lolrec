@@ -7,7 +7,7 @@ A marker is a dict:
 
 The viewer builds its filter chips from whatever marker `type`s exist, so adding a new analyzer
 (objectives, first blood, big damage, ...) only needs a function here - no viewer changes.
-`python reanalyze.py` re-runs all analyzers on already-recorded games.
+Already-recorded games are re-analyzed on start when ANALYSIS_VERSION (below) goes up.
 """
 from __future__ import annotations
 

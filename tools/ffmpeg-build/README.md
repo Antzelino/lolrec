@@ -18,9 +18,13 @@ Build (about 5 minutes; downloads the ffmpeg source once into `build/ffmpeg`):
 
 Then `py build.py` uses it. To try it with the tests without packaging: set `LOLREC_FFMPEG=<path>\ffmpeg.exe`.
 
+**One change of our own:** `gfxcapture-pacing.patch` (applied by `build.sh`) makes the window capture take only the pictures it
+needs from Windows, which costs the game fewer frames. Its first lines say how. After a new ffmpeg version, check that it still
+applies.
+
 **When lolrec starts using another ffmpeg feature** (a new filter, codec or format), it must be switched on in `build.sh`
 (`--enable-filter=`, `--enable-decoder=` ...), or lolrec.exe fails with "no such filter/decoder". The `package` and `capture`
 test suites show it (run them with the slim ffmpeg). The tests that *measure* videos use the complete ffmpeg on purpose.
 
 **Licence:** it includes x264, so the ffmpeg is GPL. Nothing is sold, but when lolrec.exe is handed to other people, say so and
-offer the sources (ffmpeg 9.0.2 from ffmpeg.org, x264 from MSYS2) and `build.sh`.
+offer the sources (ffmpeg 9.0.2 from ffmpeg.org, x264 from MSYS2), `build.sh` and the patch.

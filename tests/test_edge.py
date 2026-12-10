@@ -66,7 +66,7 @@ th = threading.Thread(target=lambda: res.setdefault("s", w2._record_one(cfg, lc,
 th.start(); time.sleep(2.5)
 t = time.time(); stop.set(); th.join(15)
 s = res.get("s")
-saved = json.loads((s.folder / "game.json").read_text(encoding="utf-8")) if s and s.folder else {}
+saved = json.loads((PROJ / "library/games" / f"{s.id}.json").read_text(encoding="utf-8")) if s and s.id else {}
 ok(not th.is_alive() and time.time() - t < 5 and saved.get("status") == "complete" and saved.get("video"),
    f"quit during a game: stopped in {time.time() - t:.1f} s, game saved with its video")
 print("EDGE TESTS OK")

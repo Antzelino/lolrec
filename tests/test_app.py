@@ -6,8 +6,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from apphelp import (LOG, PIP_LOG, PROJ, alive, app_up, cleanup, desktop, kill, launcher_pids, log_text, ok, setup,
-                     start, status, touch, wait)
+from apphelp import (LOG, PIP_LOG, PROJ, alive, app_up, cleanup, desktop, launcher_pids, log_text, ok, setup, start,
+                     status, touch)
 from common import BASE, PORT
 
 setup()

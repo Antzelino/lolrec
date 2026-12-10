@@ -36,7 +36,9 @@ exe is 53 MB.)
 Unzip over the old folder - you can leave lolrec running. It notices its files changed and restarts itself to use them (never
 during a game: it waits until the game is saved), and if the new version needs other Python packages it installs them first.
 Your games, settings and cache are not in the zip (they are in your games folder and in `%LOCALAPPDATA%\lolrec`), so they are kept. Old games still work (the viewer detects their
-video frame rate the first time you open them). (Updating from a version that still had `recorder.bat`/`viewer.bat`: close
+video frame rate the first time you open them). Versions before December 2026 kept a folder per game in your games folder,
+and data files next to your videos and clips: on its first start lolrec moves the data into its own folder (see *Files*) and
+leaves just the videos, named after the game. (Updating from a version that still had `recorder.bat`/`viewer.bat`: close
 those windows and double-click **Start lolrec.bat** once.)
 
 ## Daily use
@@ -45,10 +47,16 @@ Nothing to do: just play. lolrec runs in the background from the moment you sign
 it waits). It records every game by itself and shows a Windows notification when a game is saved - click it to watch the game.
 
 **What is recorded:** the League game window (not the rest of your screen - other windows on top of it are not in the video),
-at the window's own size but at most 1080p, 60 frames per second, made by your graphics card (NVIDIA, AMD or Intel; the
-processor does it if there is none) so the game is hardly slowed down. The sound is **the game's own sound only** (Windows can record
-one program's sound by itself) - not your music, Discord or voice chat, and it does not matter which speakers or headset you use. One hour is about 4.5 GB. You can change this in `config.json`:
-`video_height` (e.g. 720), `video_fps`, `video_bitrate_mbps` (picture quality vs. file size) and `record_audio` (false = no sound).
+at the window's own size but at most 1080p, 30 frames per second, made by your graphics card (NVIDIA, AMD or Intel; the
+processor does it if there is none) so the game is slowed down as little as possible. The sound is **the game's own sound only** (Windows can record
+one program's sound by itself) - not your music, Discord or voice chat, and it does not matter which speakers or headset you use. One hour is about 2 GB (less when little is happening; NVIDIA cards - other cards make bigger files).
+You can change this in `config.json`: `video_height` (e.g. 720), `video_fps` (60 is smoother, about 40% bigger),
+`video_quality` (default 30; lower = better picture and bigger files), `video_bitrate_mbps` (the most a busy moment may use)
+and `record_audio` (false = no sound).
+
+**What recording costs the game:** Windows itself takes a little as soon as anything films a window. With a frame-rate limit
+set in League and some power to spare on the graphics card, no frames are lost. With the card flat out, expect a few percent
+(measured with a stand-in game on an RTX 3070 and a 144 Hz screen: between 1% and 7%).
 lolrec only films the window like any screen recorder; it does not touch the game.
 
 **The tray icon** (bottom right of the taskbar; on Windows 10 new icons start hidden behind the **^** arrow - drag it onto
@@ -92,7 +100,7 @@ get a small symbol, and their names are readable (`SRU_Red.8.1` shows as *Red Br
 **Timeline**
 - Click or drag anywhere on it (including the edges) to scrub. Dragging past either end goes to the start or end.
 - A dashed line follows the mouse and shows the time you will land on, to the millisecond. It snaps to video frames
-  (60 fps = 16.7 ms steps), since you cannot land between frames.
+  (30 fps = 33.3 ms steps), since you cannot land between frames.
 - Mouse wheel zooms around the pointer, Shift+wheel pans, the strip underneath shows the whole game with your zoom window
   (drag it to pan). Zoom in far enough to put the playhead on a single frame.
 - Click a marker to start playback 3 seconds before it (change this in Settings > Viewer).
@@ -133,7 +141,8 @@ or type exact times. Choose a quality - *Balanced*, *Best*, or *Fit under N MB* 
 Discord) - and press **Create clip**. When it is done the clip panel closes by itself and a message offers *Show in folder* and
 *Copy file*; press **Clip** again to make another one. *Close* just closes the panel without making anything. Clips are re-encoded, so they start and end on the exact frames you chose. They go to the
 clips folder, show up in the **Clips** tab, and have *Show in folder*, *Copy file* (puts the file on the Windows clipboard so
-you can paste it into Discord with Ctrl+V - untested on a real Windows machine so far) and *Delete* (hover a clip in the list, or open it). To put a clip into a web app like WhatsApp Web or Discord in the browser, use *Copy file* and press Ctrl+V in the chat, or *Show in folder* and drag the file from Explorer. (A web page cannot hand a real file to another web page; the planned native app can.)
+you can paste it into Discord with Ctrl+V - untested on a real Windows machine so far) and *Delete* (hover a clip in the list, or open it).
+Open a clip and press **Rename** to give it (and its file) a new name. To put a clip into a web app like WhatsApp Web or Discord in the browser, use *Copy file* and press Ctrl+V in the chat, or *Show in folder* and drag the file from Explorer. (A web page cannot hand a real file to another web page; the planned native app can.)
 
 ## Storage and clean-up
 
@@ -154,7 +163,10 @@ Deleting a game never deletes clips you made from it.
 
 lolrec's own files are in `%LOCALAPPDATA%\lolrec` (paste that into Explorer's address bar; the usual place for a program's
 settings on Windows). Your games are where you chose in Settings > Storage (first start: `Videos\lolrec`).
-`<games folder>/<date>_<champion>/` contains `video.mp4` and `game.json` (roster, every raw game event, the derived markers).
+**The games and clips folders hold only videos** (`<date>_<champion>.mp4`, and your clips under their names). What lolrec knows
+about them is in `library/` in lolrec's folder: `games/<date>_<champion>.json` (roster, every raw game event, the derived
+markers) and `clips/` (each clip's details and thumbnail). You can rename a video in Explorer and lolrec still recognises it.
+A video you move out of the folder simply disappears from lolrec until it is back; deleting it in lolrec removes both.
 `config.json` (in the data folder) holds the settings; most are in the viewer's Settings, the rest (multikill window, sync adjustment,
 polling) are documented in `lolrec/config.py`.
 `logs/lolrec.log` (in the data folder) is lolrec's log (what the recorder did, errors); the tray menu's *Open log* opens it. When it gets big, the
@@ -176,8 +188,9 @@ def first_blood(game, cfg):
             for e in game["events"] if e.get("EventName") == "FirstBlood"]
 ```
 
-Run `py reanalyze.py` to apply it to every game you already recorded. The viewer creates a filter toggle for any new marker
-`type` automatically (add a colour in `TYPE_META` in `web/app.js` if you care). The raw event log is kept for every game.
+Raise `ANALYSIS_VERSION` in the same file and lolrec applies it to every game you already recorded the next time it starts.
+The viewer creates a filter toggle for any new marker `type` automatically (add a colour in `TYPE_META` in `web/app.js` if
+you care). The raw event log is kept for every game.
 
 ## Notes and limits
 
@@ -185,9 +198,9 @@ Run `py reanalyze.py` to apply it to every game you already recorded. The viewer
 - Replays you watch in the League client are detected and not kept. Games that never start are discarded too.
 - If markers are consistently early/late in the video, nudge `sync_adjust_seconds` in `config.json`.
 - While a game is being recorded, its video is in `games/.recording` (picture and sound separately, so one failing never loses the
-  other); when the game is over they are joined into `video.mp4` without re-encoding, which takes a few seconds. If lolrec or
+  other); when the game is over they are joined into `<date>_<champion>.mp4` without re-encoding, which takes a few seconds. If lolrec or
   the PC dies mid-game, the next start moves the unfinished recording to `games/unfinished` (`video.mkv` plays in VLC). If
-  the two cannot be joined, the raw files are kept in the game's folder. If the picture stops during a game, lolrec starts it
+  the two cannot be joined, the raw files are kept in `games/unfinished` too. If the picture stops during a game, lolrec starts it
   again; the video stands still for that moment.
 - Recording the League window needs a graphics driver and Windows 10 (1903 or newer) that support Windows' own window capture -
   every normal PC does. A minimised game window cannot be filmed (Windows draws nothing for it).

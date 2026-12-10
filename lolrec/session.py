@@ -1,6 +1,6 @@
 """Logs one game's events while the built-in recorder (lolrec/capture.py, already filming) captures the video.
 
-Result: <library>/<timestamp>_<champion>/game.json + video.mp4
+Result: <games folder>/<timestamp>_<champion>.mp4, and its events in lolrec's data folder (see lolrec/storage.py).
 """
 from __future__ import annotations
 
@@ -15,7 +15,8 @@ from .analyzers import ANALYSIS_VERSION, champion_kills, run_all
 from .capture import Capture
 from .ffmpegutil import probe
 from .names import game_mode_name
-from .util import log, norm, write_json_atomic
+from .storage import game_record_path, save_game
+from .util import log, norm
 
 
 def _safe(s) -> str:
@@ -50,7 +51,8 @@ class Session:
         self.samples: list = []   # (clock time of a poll) - (game time at that poll), one per poll; the video's start comes off later
         self.game_time = 0.0
         self.result = None
-        self.folder: Path = None
+        self.id: str = None
+        self.library: Path = None
         self.game: dict = {}
 
     # ------------------------------------------------------------ game data
@@ -99,7 +101,7 @@ class Session:
         g = self.game
         g.update(status=status, players=self.players, me=self.me, events=self.events,
                  duration=round(self.game_time, 2), result=self.result)
-        write_json_atomic(self.folder / "game.json", g)
+        save_game(g)
 
     # ------------------------------------------------------------ main flow
 
@@ -113,10 +115,14 @@ class Session:
         if self.me["index"] is None:
             log("WARNING: could not work out which player is you - add your name to 'my_names' in config.json")
 
-        self.folder = Path(cfg["library_dir"]) / f"{started:%Y-%m-%d_%H-%M-%S}_{_safe(self._my_champion())}"
-        self.folder.mkdir(parents=True, exist_ok=True)
+        self.library = Path(cfg["library_dir"])
+        self.library.mkdir(parents=True, exist_ok=True)
+        base = self.id = f"{started:%Y-%m-%d_%H-%M-%S}_{_safe(self._my_champion())}"
+        n = 2
+        while game_record_path(self.id).exists():
+            self.id, n = f"{base}_{n}", n + 1
         self.game = {
-            "schema": 2, "id": self.folder.name, "status": "recording",
+            "schema": 3, "id": self.id, "status": "recording", "folder": str(self.library),
             "startedAt": started.isoformat(timespec="seconds"),
             "gameMode": first_stats.get("gameMode"), "mapName": first_stats.get("mapName"),
             "video": None, "markers": [],
@@ -235,16 +241,25 @@ class Session:
                         status.warn(f"The last game was recorded without sound: {cap.audio_problem}")
                     video = {"file": dest.name, "offset": round(offset, 3),
                              "fps": round(info["fps"], 3) if info.get("fps") else None,
-                             "duration": round(info["duration"], 3) if info.get("duration") else None}
+                             "duration": round(info["duration"], 3) if info.get("duration") else None,
+                             "size": dest.stat().st_size}
                 except Exception as e:
                     log(f"WARNING: could not store the video ({e}); it is still at {out}")
             else:
                 why = cap.problem or "the recording could not be found."
                 log(f"WARNING: no video - {why}")
-                kept = cap.keep(self.folder)     # whatever was recorded stays, in the game's folder
+                raw = self.library / "unfinished" / self.id
+                raw.mkdir(parents=True, exist_ok=True)
+                kept = cap.keep(raw)     # whatever was recorded stays
                 if kept:
-                    log(f"The raw recording is in {self.folder} ({', '.join(kept)}).")
-                    why += " The raw recording is in the game's folder."
+                    log(f"The raw recording is in {raw} ({', '.join(kept)}).")
+                    why += " The raw recording is in the games folder, under 'unfinished'."
+                else:
+                    try:
+                        raw.rmdir()
+                        raw.parent.rmdir()
+                    except OSError:
+                        pass
                 status.warn(f"No video for the last game: {why}")
         self.game["video"] = video
         count_scores(self.players, self.events)
@@ -255,7 +270,7 @@ class Session:
         self._report()
 
     def _store_video(self, src: Path) -> Path:
-        dest = self.folder / "video.mp4"
+        dest = self.library / f"{self.id}.mp4"
         shutil.move(str(src), str(dest))
         return dest
 
@@ -263,7 +278,7 @@ class Session:
         ms = self.game["markers"]
         mine_kills = sum(1 for m in ms if m["type"] == "kill")
         multis = [m for m in ms if m["type"] == "multikill"]
-        log(f"Saved {self.folder.name}: {mine_kills} kills, {len(multis)} multikills"
+        log(f"Saved {self.id}: {mine_kills} kills, {len(multis)} multikills"
             f"{', video OK' if self.game['video'] else ', NO video'}.")
         me = self.players[self.me["index"]] if self.me.get("index") is not None and self.me["index"] < len(self.players) else {}
         sc = me.get("scores") or {}

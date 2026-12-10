@@ -2,7 +2,6 @@
 (no League needed)."""
 import http.server
 import json
-import shutil
 import sys
 import threading
 import time
@@ -11,7 +10,7 @@ from pathlib import Path
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import PROJ, fake_recording, fresh_project
+from common import PROJ, fresh_project
 fresh_project()
 
 T0 = time.time() + 0.0  # game time 0 == server start
@@ -84,7 +83,7 @@ print('session returned', round(_el, 1), 's after start; the game closed at', AP
 assert API_DOWN_AT - 0.5 <= _el <= API_DOWN_AT + 2.5, _el  # stops right after Continue, not 60 s later and not early
 
 # ---- verify
-g = json.loads(next((PROJ / "games").glob("*/game.json")).read_text())
+g = json.loads(next((PROJ / "library/games").glob("*.json")).read_text(encoding="utf-8"))
 print("status:", g["status"], "| result:", g["result"], "| duration:", g["duration"])
 print("me:", g["me"]["index"], "| video:", g["video"])
 wall_start = time.time() - (time.monotonic() - cap.rec_start)    # wall-clock time of the video's first picture
@@ -101,7 +100,7 @@ assert types.count("death") == 1 and types.count("assist") == 1
 assert types.count("multikill_other") == 1  # En1 double
 assert abs(g["video"]["offset"] - (-(wall_start - T0))) < 0.5, (g["video"]["offset"], -(wall_start - T0))
 # (the game clock starts with this script; the recorder starts a little later, seconds later when the PC is busy)
-assert g["video"]["file"] == "video.mp4" and g["video"]["duration"] > API_DOWN_AT - 9, g["video"]
+assert g["video"]["file"] == g["id"] + ".mp4" and (PROJ / "games" / g["video"]["file"]).is_file() and g["video"]["duration"] > API_DOWN_AT - 9, g["video"]
 assert not (PROJ / "games" / ".recording" / "t1").exists(), "the recorder's working folder is cleaned up"
 assert g["result"] == "Win", g["result"]
 mine = g["players"][g["me"]["index"]]["scores"]

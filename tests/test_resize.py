@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, WORK, PROJ, SHOTS, BASE, ffmpeg, fresh_project
+from common import SHOTS, BASE, ffmpeg
 FFMPEG = ffmpeg()
 from playwright.sync_api import sync_playwright
 res=[]

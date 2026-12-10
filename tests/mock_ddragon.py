@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import http.server, json, subprocess, os
+import http.server, json, subprocess
 from pathlib import Path
 D = Path(__file__).resolve().parent / ".work" / "ddmock"; D.mkdir(parents=True, exist_ok=True)
 CH = {"KaiSa": "Kai'Sa", "Zed": "Zed", "Ahri": "Ahri", "Ornn": "Ornn", "Lulu": "Lulu", "Lux": "Lux", "Ashe": "Ashe"}  # no Brand on purpose

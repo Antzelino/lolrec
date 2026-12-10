@@ -9,6 +9,9 @@ W="$HERE/build/ffmpeg"
 mkdir -p "$W"; cd "$W"
 [ -f ffmpeg-$VER.tar.xz ] || curl -sSL -o ffmpeg-$VER.tar.xz https://ffmpeg.org/releases/ffmpeg-$VER.tar.xz
 [ -d ffmpeg-$VER ] || tar xf ffmpeg-$VER.tar.xz
+# our change to the window capture (see the patch's text): applied to a fresh copy of the one file it touches
+tar xf ffmpeg-$VER.tar.xz ffmpeg-$VER/libavfilter/vsrc_gfxcapture_winrt.cpp
+patch -d ffmpeg-$VER -p1 < "$HERE/tools/ffmpeg-build/gfxcapture-pacing.patch"
 mkdir -p obj && cd obj
 ../ffmpeg-$VER/configure \
   --arch=x86_64 --target-os=mingw32 --pkg-config-flags=--static \

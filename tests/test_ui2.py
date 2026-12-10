@@ -3,10 +3,10 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, WORK, PROJ, SHOTS, BASE, UNWRITABLE, ffmpeg, fresh_project
+from common import PROJ, SHOTS, BASE, UNWRITABLE, ffmpeg
 FFMPEG = ffmpeg()
 import requests
-import json, re, subprocess, time
+import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -40,7 +40,7 @@ with sync_playwright() as p:
     txt = row.inner_text()
     ok("Kai'Sa" in txt and "Win" in txt and "5/2/1" in txt, f"row shows champion, result and score: {txt!r}")
     ok(pg.evaluate("(() => { const r = document.querySelector('#glist .item.game'); const k = getComputedStyle(r.querySelector('.kda')).fontSize, s = getComputedStyle(r.querySelector('.r2 .sub')).fontSize; return parseFloat(k) > parseFloat(s); })()"), "score is larger than the secondary info")
-    best = json.loads(next((PROJ / "games").glob("*KaiSa/game.json")).read_text())
+    best = json.loads(next((PROJ / "library/games").glob("*KaiSa.json")).read_text(encoding="utf-8"))
     lbl = [m["label"] for m in best["markers"] if m["type"] == "multikill"][0].split(": ")[-1]
     ok(txt.count(lbl) == 1 and row.locator(".badge").count() == 1, f"the best multikill ({lbl}) appears exactly once in the row")
     ok(pg.query_selector("[data-act=keep]") is None and pg.query_selector("#btnKeep") is None and "kept" not in pg.inner_text("#side").lower(), "no Keep button or 'kept' label anywhere")

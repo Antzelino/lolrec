@@ -868,9 +868,37 @@ $("#clist").onclick = e => {
   const act = e.target.closest("[data-act]");
   if (act) { const id = clipsCache[+it.dataset.i].id; return act.dataset.act === "del" ? deleteClip(id) : copyClip(id); }
   const c = clipsCache[+it.dataset.i]; openClipId = c.id;
-  $("#dcTitle").textContent = c.name; $("#dcMeta").textContent = `${fmtClock(c.duration)} | ${fmtBytes(c.bytes)} | ${c.quality}`;
+  endRename(); $("#dcTitle").textContent = c.name; $("#dcMeta").textContent = `${fmtClock(c.duration)} | ${fmtBytes(c.bytes)} | ${c.quality}`;
   $("#dcVideo").src = `/api/clips/${enc(c.id)}/video`;
   $("#dlgClip").showModal();
+};
+
+// renaming a clip, in the dialog: the title turns into a text field
+function endRename() {
+  $("#dcForm").hidden = true; $("#dcTitle").hidden = false; $("#dcRename").hidden = false; $("#dcMsg").textContent = "";
+}
+$("#dcRename").onclick = () => {
+  $("#dcTitle").hidden = true; $("#dcRename").hidden = true; $("#dcForm").hidden = false;
+  const box = $("#dcName"); box.value = $("#dcTitle").textContent; box.focus(); box.select();
+};
+$("#dcCancel").onclick = endRename;
+$("#dcName").onkeydown = e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endRename(); } };   // (not: close the dialog)
+$("#dcForm").onsubmit = async e => {
+  e.preventDefault();
+  const id = openClipId, name = $("#dcName").value.trim(), v = $("#dcVideo");
+  if (!name || name === $("#dcTitle").textContent) return endRename();
+  const at = v.currentTime, playing = !v.paused;
+  v.pause(); v.removeAttribute("src"); v.load();   // Windows cannot rename a file that is being played
+  await sleep(250);
+  try {
+    const c = await api(`/api/clips/${enc(id)}/rename`, {method: "POST", body: {name}});
+    if (openClipId === id) { $("#dcTitle").textContent = c.name; endRename(); }
+    await loadClips();
+  } catch (err) { $("#dcMsg").textContent = err.message; }
+  if (openClipId === id && $("#dlgClip").open) {   // back to where you were
+    v.src = `/api/clips/${enc(id)}/video`;
+    v.addEventListener("loadedmetadata", () => { v.currentTime = at; if (playing) v.play().catch(() => {}); }, {once: true});
+  }
 };
 // drag a clip out of the page onto Discord / a folder / the desktop (Chrome and Edge support dragging a download out)
 function dragClip(e, c) {

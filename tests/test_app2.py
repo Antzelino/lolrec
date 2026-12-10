@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from apphelp import PROJ, app_up, cleanup, desktop, launcher_pids, log_text, ok, setup, start, status, touch, wait
+from apphelp import PROJ, app_up, cleanup, desktop, log_text, ok, setup, start, status, touch, wait
 from common import BASE, SHOTS
 from playwright.sync_api import sync_playwright
 import requests

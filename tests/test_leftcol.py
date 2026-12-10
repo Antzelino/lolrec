@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, WORK, PROJ, SHOTS, BASE, ffmpeg, fresh_project
+from common import PROJ, SHOTS, BASE, ffmpeg
 FFMPEG = ffmpeg()
 import json, glob
 from pathlib import Path
@@ -32,7 +32,7 @@ with sync_playwright() as p:
     ok(pg.evaluate(CLIP_JS)!=[], "4px narrower than that WOULD cut something, so the minimum is as small as it can be")
     pg.evaluate("document.documentElement.style.removeProperty('--side-w')")
     # worst case: long champion, Lose, long multikill (x2), 3-digit score
-    files=sorted(glob.glob(str(PROJ/"games"/"*"/"game.json")))
+    files=sorted(glob.glob(str(PROJ/"library"/"games"/"*.json")))
     f=[x for x in files if "KaiSa" in x][0]; g=json.loads(Path(f).read_text()); me=g["me"]["index"]
     g["players"][me]["champion"]="Nunu & Willump"; g["players"][me]["scores"]={"kills":888,"deaths":888,"assists":888}; g["result"]="Lose"
     g["markers"]=[m for m in g["markers"] if m["type"]!="multikill"]+[{"id":"x1","t":2,"tEnd":9,"tier":6,"type":"multikill","label":"Nunu & Willump: Penta Kill+","data":{}},{"id":"x2","t":20,"tEnd":29,"tier":6,"type":"multikill","label":"Nunu & Willump: Penta Kill+","data":{}}]

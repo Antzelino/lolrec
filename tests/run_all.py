@@ -130,7 +130,7 @@ class Library:
         self.ready = threading.Event()
         self.games = None   # folder the browser suites copy their games from; None = there is none
         keyfile = LIB_CACHE / "key.txt"
-        if keyfile.is_file() and keyfile.read_text() == self.key and (LIB_CACHE / "games").is_dir():
+        if keyfile.is_file() and keyfile.read_text() == self.key and (LIB_CACHE / "games").is_dir() and (LIB_CACHE / "library").is_dir():
             self.games = LIB_CACHE / "games"; self.ready.set()
 
     def build(self):
@@ -145,6 +145,7 @@ class Library:
                 keyfile.unlink(missing_ok=True)
                 shutil.rmtree(LIB_CACHE, ignore_errors=True)
                 shutil.copytree(self.games, LIB_CACHE / "games")
+                shutil.copytree(self.games.parent / "library", LIB_CACHE / "library")
                 keyfile.write_text(self.key)
         finally:
             self.ready.set()

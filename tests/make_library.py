@@ -3,7 +3,7 @@ mock League. Scenario: game process appears (loading screen) -> recording starts
 import http.server, json, shutil, sys, threading, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import PROJ, PORT, fake_recording, fresh_project, test_config
+from common import PROJ, PORT, fresh_project, test_config
 fresh_project()
 (PROJ / "config.json").write_text(json.dumps(test_config(PROJ, PORT)))
 
@@ -68,7 +68,7 @@ threading.Thread(target=start_api_later, daemon=True).start()
 t0 = time.time()
 W.Watcher(once=True).run()
 
-g = json.loads(next((PROJ / "games").glob("*/game.json")).read_text())
+g = json.loads(next((PROJ / "library/games").glob("*.json")).read_text(encoding="utf-8"))
 print("video:", g["video"])
 cap = REC["cap"]
 rec_wall = time.time() - (time.monotonic() - cap.rec_start)   # wall-clock time of the video's first picture
@@ -77,7 +77,9 @@ print("expected offset ~ +%.2f" % expected)
 assert g["status"] == "complete" and g["result"] == "Win"
 assert abs(g["video"]["offset"] - expected) < 0.5, (g["video"]["offset"], expected)
 assert g["video"]["offset"] > 2.0, "recording must have started on the loading screen, before game time 0"
-assert g["video"]["fps"] == 60 and g["video"]["file"] == "video.mp4", g["video"]
+assert g["video"]["fps"] == 30 and g["video"]["file"] == g["id"] + ".mp4", g["video"]
+assert sorted(p.name for p in (PROJ / "games").iterdir() if p.is_file()) == [g["id"] + ".mp4"], "the games folder holds only the video"
+assert not [p for p in (PROJ / "games").iterdir() if p.is_dir() and p.name != ".recording"], "no per-game folders"
 assert g["video"]["duration"] > 17, g["video"]      # loading screen + the whole game
 assert not (PROJ / "games" / ".recording").exists() or not any((PROJ / "games" / ".recording").iterdir()), "no leftovers"
 types = [m["type"] for m in g["markers"]]
@@ -87,14 +89,15 @@ print("WATCHER LOADING-SCREEN TEST OK (took %.0fs)" % (time.time() - t0))
 
 # ---- extra games so the library has some variety (copies with other champions/dates)
 lib = PROJ / "games"
-src = next(lib.glob("*_KaiSa"))
+records = PROJ / "library/games"
+src = next(records.glob("*_KaiSa.json"))
 def clone(name, champ, started, result, mutate=None):
-    d = lib / name; shutil.copytree(src, d)
-    j = json.loads((d / "game.json").read_text()); j["id"] = name; j["startedAt"] = started; j["result"] = result
+    j = json.loads(src.read_text(encoding="utf-8")); shutil.copy(lib / j["video"]["file"], lib / f"{name}.mp4")
+    j["id"] = name; j["startedAt"] = started; j["result"] = result; j["video"]["file"] = f"{name}.mp4"
     j["players"][0]["champion"] = champ
     if mutate: mutate(j)
-    (d / "game.json").write_text(json.dumps(j))
+    (records / f"{name}.json").write_text(json.dumps(j), encoding="utf-8")
 clone("2026-12-05_20-10-00_Zed", "Zed", "2026-12-05T20:10:00", "Lose",
       lambda j: j.update(markers=[m for m in j["markers"] if m["type"] != "multikill"]))
 clone("2026-12-06_21-30-00_Ahri", "Ahri", "2026-12-06T21:30:00", "Win")
-print("library:", sorted(p.name for p in lib.iterdir()))
+print("library:", sorted(p.name for p in lib.glob("*.mp4")))
