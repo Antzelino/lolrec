@@ -9,10 +9,10 @@
 <body>
 <!-- icons: flat, drawn in the text colour (fill: currentColor); the gear is computed, 8 identical tapered teeth -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-play" viewBox="0 0 16 16"><path d="M3 1.5v13l11.5-6.5z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 16 16"><path d="M2.5 1.5v13L13.5 8z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 16 16"><path d="M2.8 1.8h4v12.4h-4zM9.2 1.8h4v12.4h-4z"/></symbol>
-  <symbol id="i-sound" viewBox="0 0 16 16"><path d="M1.5 5.5h3.5l4.5-4v13l-4.5-4H1.5z"/><path d="M11.4 5.4a3.6 3.6 0 0 1 0 5.2M13.3 3.3a6.4 6.4 0 0 1 0 9.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
-  <symbol id="i-muted" viewBox="0 0 16 16"><path d="M1.5 5.5h3.5l4.5-4v13l-4.5-4H1.5z"/><path d="M11 5.8l4 4.4M15 5.8l-4 4.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 16 16"><path d="M1 5.5h3l4-3.5v12l-4-3.5H1z"/><path d="M10.2 5.6a3.4 3.4 0 0 1 0 4.8M12.2 3.6a6.2 6.2 0 0 1 0 8.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-muted" viewBox="0 0 16 16"><path d="M1 5.5h3l4-3.5v12l-4-3.5H1z"/><path d="M10 6l4 4M14 6l-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
   <symbol id="i-gear" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M6.383 2.743 L6.870 0.484 L9.130 0.484 L9.617 2.743 L10.574 3.139 L12.515 1.887 L14.113 3.485 L12.861 5.426 L13.257 6.383 L15.516 6.870 L15.516 9.130 L13.257 9.617 L12.861 10.574 L14.113 12.515 L12.515 14.113 L10.574 12.861 L9.617 13.257 L9.130 15.516 L6.870 15.516 L6.383 13.257 L5.426 12.861 L3.485 14.113 L1.887 12.515 L3.139 10.574 L2.743 9.617 L0.484 9.130 L0.484 6.870 L2.743 6.383 L3.139 5.426 L1.887 3.485 L3.485 1.887 L5.426 3.139Z M5.6 8.0a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0z"/></symbol>
 </svg>
 
@@ -33,7 +33,7 @@
       <div id="storageText" class="sub"></div>
       <div id="storageMeter" class="meter" hidden><i></i></div>
     </div>
-    <button id="btnSettings" class="btn icbtn"><svg class="bi bi-low" aria-hidden="true"><use href="#i-gear"/></svg>Settings</button>
+    <button id="btnSettings" class="btn icbtn"><svg class="bi bi-lg" aria-hidden="true"><use href="#i-gear"/></svg><span class="t">Settings</span></button>
   </footer>
 </aside>
 <div id="sideSplit" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to resize (double-click to reset)"></div>
@@ -57,7 +57,7 @@
   </div>
 
   <div id="transport">
-    <button id="btnPlay" class="btn sm icbtn" title="Play / pause (Space)"><svg class="bi" aria-hidden="true"><use href="#i-play"/></svg><svg class="bi" aria-hidden="true"><use href="#i-pause"/></svg><span class="lbl"><span>Play</span><span>Pause</span></span></button>
+    <button id="btnPlay" class="btn sm icbtn" title="Play / pause (Space)"><span class="swap"><span><svg class="bi" aria-hidden="true"><use href="#i-play"/></svg><span class="t">Play</span></span><span><svg class="bi" aria-hidden="true"><use href="#i-pause"/></svg><span class="t">Pause</span></span></span></button>
     <button id="btnMute" class="btn sm icbtn icon-only" title="Mute (M)" aria-label="Mute"><svg class="bi bi-lg" aria-hidden="true"><use href="#i-sound"/></svg><svg class="bi bi-lg" aria-hidden="true"><use href="#i-muted"/></svg></button>
     <input id="vol" type="range" min="0" max="1" step="0.01" title="Volume - drag, click or use the mouse wheel (only for this viewer; exported clips are not affected)">
     <span id="clock" class="mono"></span>

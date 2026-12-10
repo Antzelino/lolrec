@@ -213,21 +213,22 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 #stage:fullscreen { background: #000; display: flex; }
 #stage:fullscreen video { max-height: 100vh; height: 100vh; }
 #transport { display: flex; gap: 8px; align-items: center; }
-/* icon buttons: an inline SVG icon (1em, text colour) left of the word */
-.btn.icbtn { display: inline-flex; align-items: center; gap: 6px; }
-.btn.icbtn svg.bi { width: 1em; height: 1em; flex: none; fill: currentColor; }
-/* optical fixes: the speaker (thin waves) reads smaller than the solid triangle; the gear sits visually high next to text */
-.btn.icbtn svg.bi.bi-lg { width: 1.2em; height: 1.2em; margin: -0.1em 0; }
-.btn.icbtn svg.bi.bi-low { transform: translateY(0.08em); }
-/* Play/Pause and Mute/Unmute: both words share one grid cell, the hidden one only reserves width -> no jumping */
-.btn.icbtn .lbl { display: inline-grid; }
-.btn.icbtn .lbl > span { grid-area: 1 / 1; text-align: left; }
-.btn.icbtn .lbl > span + span, .btn.icbtn.alt .lbl > span:first-child { visibility: hidden; }
-.btn.icbtn.alt .lbl > span + span { visibility: visible; }
-.btn.icbtn svg.bi + svg.bi, .btn.icbtn.alt svg.bi:first-child { display: none; }
-/* icon-only button (Mute): a square as tall as the other buttons, icon centred, same size whichever icon shows */
-.btn.icbtn.icon-only { align-self: stretch; aspect-ratio: 1; padding: 0; justify-content: center; }
-.btn.icbtn.alt svg.bi + svg.bi { display: block; }
+/* icon buttons (Play, Mute, Settings): whole-pixel heights and icon sizes, so nothing lands between pixels at 100% */
+.btn.icbtn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px; line-height: 1; }
+.btn.sm.icbtn { height: 24px; }
+.btn.icbtn svg.bi { display: block; width: 12px; height: 12px; flex: none; fill: currentColor; }
+.btn.icbtn svg.bi.bi-lg { width: 14px; height: 14px; }
+/* the word's box is cut to exactly its capital letters, so centring the box centres what you see (at any zoom) */
+.btn.icbtn .t { display: block; text-box: trim-both cap alphabetic; }
+/* Play/Pause: both states share one grid cell (each centred); the hidden one only reserves width -> no jumping */
+.btn.icbtn .swap { display: grid; }
+.btn.icbtn .swap > span { grid-area: 1 / 1; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.btn.icbtn .swap > span + span, .btn.icbtn.alt .swap > span:first-child { visibility: hidden; }
+.btn.icbtn.alt .swap > span + span { visibility: visible; }
+/* icon-only button (Mute): a square as tall as Play, same size whichever icon shows */
+.btn.icbtn.icon-only { width: 24px; padding: 0; }
+.btn.icbtn.icon-only svg.bi + svg.bi, .btn.icbtn.icon-only.alt svg.bi:first-child { display: none; }
+.btn.icbtn.icon-only.alt svg.bi + svg.bi { display: block; }
 #transport #clock { margin-left: 6px; }
 /* own slider so the filled part runs exactly from the left end to the thumb, and the thumb reaches both ends */
 #vol { -webkit-appearance: none; appearance: none; width: 110px; height: 18px; background: transparent; margin: 0; --v: 1; --th: 14px; cursor: pointer; }

@@ -26,9 +26,9 @@ with sync_playwright() as p:
        f"Mute is a square icon button as tall as Play ({w1:.1f}x{h1:.1f}, Play {hp:.1f}), no text, same size muted or not"); ok(True, f"Mute/Unmute keep the same size ({w1}/{w2}) and nothing shifts ({x1}/{x2})")
     pg.click("#btnMute")
     # icons: one visible icon per button, the right one for the state; Play/Pause never changes size either
-    ICON = """(id => [...document.querySelectorAll('#'+id+' svg.bi')].filter(s => getComputedStyle(s).display !== 'none')
+    ICON = """(id => [...document.querySelectorAll('#'+id+' svg.bi')].filter(s => getComputedStyle(s).display !== 'none' && getComputedStyle(s).visibility !== 'hidden')
                  .map(s => s.querySelector('use').getAttribute('href') + ':' + Math.round(s.getBoundingClientRect().width)))"""
-    ok(pg.evaluate(f"{ICON}('btnMute')") == ["#i-sound:14"] and pg.evaluate(f"{ICON}('btnSettings')") == ["#i-gear:13"],
+    ok(pg.evaluate(f"{ICON}('btnMute')") == ["#i-sound:14"] and pg.evaluate(f"{ICON}('btnSettings')") == ["#i-gear:14"],
        f"with sound on, Mute shows the speaker with waves (icon = current state), Settings the gear: {pg.evaluate(f'{ICON}(\"btnMute\")')} {pg.evaluate(f'{ICON}(\"btnSettings\")')}")
     looks = pg.evaluate("""[...document.querySelectorAll('.icbtn svg.bi')].map(s => { const c = getComputedStyle(s);
                return c.backgroundColor + '|' + c.borderTopWidth; })""")
@@ -45,6 +45,12 @@ with sync_playwright() as p:
     ok(i1 == ["#i-play:12"] and t1 == "Play" and i2 == ["#i-pause:12"] and t2 == "Pause" and im == ["#i-muted:14"] and pw1 == pw2,
        f"icons follow the state (paused {i1} {t1!r}, playing {i2} {t2!r}, muted {im}) and Play/Pause keeps its width ({pw1}/{pw2})")
     pg.screenshot(path=str(SHOTS / "layout_icons_settings.png"), clip=pg.locator("#sidefoot").bounding_box())
+    # Play and Settings: icon + word sit dead centre in the button, level with each other, same colour
+    off = pg.evaluate("""['#btnPlay', '#btnSettings'].map(sel => { const b = document.querySelector(sel), r = e => e.getBoundingClientRect(),
+        seen = [...b.querySelectorAll('svg.bi, .t')].filter(e => getComputedStyle(e).visibility !== 'hidden'), [i, t] = seen.map(r), o = r(b);
+        return [Math.abs((i.left - o.left) - (o.right - t.right)), Math.abs((i.top + i.bottom) / 2 - (o.top + o.bottom) / 2),
+                Math.abs((t.top + t.bottom) / 2 - (o.top + o.bottom) / 2), getComputedStyle(seen[1]).color === getComputedStyle(b).color]; })""")
+    ok(all(x < 0.5 and iy < 0.5 and ty < 0.5 and same for x, iy, ty, same in off), f"Play and Settings: icon and word are centred and the word is not greyed: {off}")
     ok(pg.evaluate("[video.volume, video.muted, document.getElementById('vol').value]")==[1,False,"1"], "default: viewer volume is exactly 100% and unmuted")
     box=pg.locator("#vol").bounding_box(); y=box["y"]+box["height"]/2
     pg.mouse.move(box["x"]+box["width"]/2,y); pg.mouse.down(); pg.mouse.move(box["x"]-60,y,steps=5); pg.mouse.up()
