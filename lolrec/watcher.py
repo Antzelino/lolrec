@@ -121,6 +121,12 @@ class Watcher:
             cap.discard()
 
     def _record_one(self, cfg, lc, stats, via_process: bool):
+        replay = proc.watching_replay()     # a replay you are watching is not a game of yours: do not even film it
+        if replay:
+            log("This is a replay - not recording it.")
+            return None
+        if replay is None:
+            log("(Could not check whether this is a replay: the game's command line cannot be read.)")
         cap = None
         if self.record_video:
             cap = Capture(cfg, Path(cfg["library_dir"]) / ".recording" / time.strftime("%Y%m%d-%H%M%S"),

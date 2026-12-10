@@ -37,6 +37,52 @@ def game_running() -> bool:
     return bool(names() & GAME_EXES)
 
 
+def _command_line(pid: int) -> str:
+    """A program's command line, asked of Windows with the least access there is (PROCESS_QUERY_LIMITED_INFORMATION).
+    Not psutil's cmdline(): that first tries to read the program's memory, which lolrec must never do to the game (an
+    anti-cheat may well object). Raises OSError if Windows says no."""
+    import ctypes
+    from ctypes import wintypes
+
+    class UNICODE_STRING(ctypes.Structure):
+        _fields_ = [("Length", wintypes.USHORT), ("MaximumLength", wintypes.USHORT), ("Buffer", ctypes.c_void_p)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    query = ctypes.WinDLL("ntdll").NtQueryInformationProcess
+    query.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.ULONG, ctypes.POINTER(wintypes.ULONG)]
+    handle = kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        raise OSError(ctypes.get_last_error(), "cannot ask about the process")
+    try:
+        buf = ctypes.create_string_buffer(0x10000 + 64)     # a UNICODE_STRING, then its text
+        needed = wintypes.ULONG()
+        if query(handle, 60, buf, len(buf), ctypes.byref(needed)) < 0:      # 60: ProcessCommandLineInformation
+            raise OSError("Windows would not give the command line")
+        text = UNICODE_STRING.from_buffer(buf)
+        return ctypes.wstring_at(text.Buffer, text.Length // 2) if text.Buffer else ""
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def watching_replay():
+    """Is the running game only a replay? League plays a replay by starting the game with the replay file (.rofl) on its
+    command line. None = it cannot be told (Windows would not let us read the command line)."""
+    if psutil is None or _OFF:
+        return False
+    unknown = False
+    for p in psutil.process_iter(["name"]):
+        if (p.info.get("name") or "").lower() in GAME_EXES:
+            try:
+                if ".rofl" in _command_line(p.pid).lower():
+                    return True
+            except Exception:
+                unknown = True
+    return None if unknown else False
+
+
 def client_running() -> bool:
     """The League client (or a game) is open, so a game may start soon."""
     return bool(names() & (CLIENT_EXES | GAME_EXES))

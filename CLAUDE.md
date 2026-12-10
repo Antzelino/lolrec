@@ -51,6 +51,10 @@ every point is answered (fixed, or explained why not).
   Test modes (env `LOLREC_TEST_CAPTURE`): `fake` = a generated picture + silence (set by `tests/common.py`), `none` = no window.
 - `recorder.py` / `lolrec/watcher.py` - waits for a game (League process on the loading screen, or the API), starts a `Capture`,
   runs a `Session` (`lolrec/session.py`), stops when the game is **left** (end screen closed), prunes old games.
+  Replays are recognised by the `.rofl` file on the game process's command line (`proc.watching_replay`, confirmed on a real
+  replay); League's `/replay/playback` answers only with `EnableReplayApi=1` in game.cfg (off by default). **Never ask for
+  more than `PROCESS_QUERY_LIMITED_INFORMATION` on the game** (anti-cheat; the README promises no memory is read): psutil's
+  `cmdline()` asks to read memory, so it is not used.
 - `lolrec/analyzers.py` - turns events into timeline markers (`kill`, `death`, `assist`, `multikill`, `*_other`). Adding a marker
   type = one `@analyzer` function; **bump `ANALYSIS_VERSION` whenever analyzer output changes** (games are re-analyzed on start).
   Multikills come from the game's own `Multikill` events (fake games in tests must send them), never from kill timing.
@@ -76,6 +80,7 @@ every point is answered (fixed, or explained why not).
   see its README) into `build/ffmpeg/ffmpeg.exe`; `build.py` prefers it. If lolrec starts using a new ffmpeg feature, switch it on in
   `build.sh` and rebuild (symptom: "no such filter/decoder"). Env `LOLREC_FFMPEG=<exe>` makes the app and the tests use a particular
   ffmpeg. The measuring tests (signalstats) use the complete imageio one.
+- `Build lolrec.bat` - the owner's double-click build (asks to quit a running lolrec, runs `build.py`, starts the exe).
 - `build.py` - builds the portable one-file `dist/lolrec.exe` (PyInstaller `--onefile --noconsole`; Python, packages, `web/`,
   `ffmpeg.exe` and a `lolrec.marker` inside; `requirements-build.txt`). Packaged, `config.FROZEN` is true: `ROOT` is the exe's folder (nothing is written there), `BUNDLE` (= `sys._MEIPASS`) holds `web/` and `ffmpeg.exe`; no pip step; nothing watches
   files. The launcher's child is `lolrec.exe --run-app` (dev: `app.pyw --run-app`; `winsys.launch_command` builds every such command:

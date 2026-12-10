@@ -74,5 +74,45 @@ config.update_config({"clips_dir": str(PROJ / "my clips")})
 config.update_config({"library_dir": lib})
 ok(config.load_config()["clips_dir"] == str(PROJ / "my clips"), "a clips folder of your own stays put")
 
+# ---------------------------------------------------------------- is it a replay?
+from lolrec import proc                        # noqa: E402
+import subprocess                              # noqa: E402
+
+# the real question to Windows, about a real program started with a replay file on its command line
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", r"C:\Replays\Some Folder\EUW1-123.rofl"])
+try:
+    line = proc._command_line(child.pid)
+finally:
+    child.kill()
+ok("EUW1-123.rofl" in line and "Some Folder" in line, f"a program's command line can be read: ...{line[-45:]!r}")
+ok(".cmdline(" not in (config.ROOT / "lolrec" / "proc.py").read_text(encoding="utf-8").replace("psutil's cmdline()", ""),
+   "psutil's cmdline() is not used (it asks to read the program's memory)")
+
+
+class FakeProcess:
+    def __init__(self, pid, name):
+        self.pid, self.info = pid, {"name": name}
+
+
+def replay(*processes):
+    """processes: (name, command line or None if Windows will not say)"""
+    def command_line(pid):
+        if processes[pid][1] is None:
+            raise OSError("access denied")
+        return processes[pid][1]
+    proc._command_line, proc._OFF = command_line, False
+    proc.psutil = type("FakePsutil", (), {"process_iter": staticmethod(
+        lambda attrs=None: iter([FakeProcess(i, name) for i, (name, _) in enumerate(processes)]))})
+    return proc.watching_replay()
+
+
+GAME = "League of Legends.exe"
+ok(replay((GAME, r'"C:\Riot Games\Game\League of Legends.exe" "C:\Users\x\Documents\Replays\EUW1-123.ROFL" "-SkipBuild"')) is True,
+   "a game started with a replay file is a replay")
+ok(replay((GAME, '"League of Legends.exe" "1.2.3.4 5000 key 123" "-Product=LoL"')) is False, "a normal game is not")
+ok(replay(("ReplayBook.exe", "ReplayBook.exe a.rofl"), (GAME, "League of Legends.exe")) is False,
+   "another program holding a replay file does not count")
+ok(replay((GAME, None)) is None, "a command line that cannot be read is 'cannot tell', not a replay")
+
 print(f"{res.count(True)} passed, {res.count(False)} failed")
 raise SystemExit(1 if False in res else 0)

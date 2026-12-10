@@ -20,7 +20,8 @@ Making a clip: zoom in on a moment, drag the gold edges, and press *Create clip*
 
 **1. Python** - install Python 3.10+ from https://www.python.org/downloads/ . On the first installer screen tick **"Add python.exe to PATH"**.
 
-**2. lolrec** - unzip this folder anywhere, then double-click **Start lolrec.bat**. The first time, it installs the Python
+**2. lolrec** - download it (the green **Code** button on GitHub > **Download ZIP**), unzip the folder anywhere, then
+double-click **Start lolrec.bat**. The first time, it installs the Python
 packages lolrec needs (including a private copy of ffmpeg, which does the recording and makes clips - you don't need to
 install anything else); you see the progress in its window, which closes by itself when lolrec is running. It then opens lolrec's window.
 
@@ -30,12 +31,13 @@ That's all. From now on lolrec starts by itself when you sign in to Windows (unt
 in Settings if you don't want that).
 
 ### The portable version: one file, no Python
-`py build.py` makes **`dist/lolrec.exe`** - a single file (about 19 MB) that has Python, every package, ffmpeg and the
+Double-click **Build lolrec.bat** (after *Start lolrec.bat* has run once, so the packages are installed). It makes
+**`dist/lolrec.exe`** and starts it; if lolrec is running, it asks you to quit it first. The result is a single file (about 19 MB) that has Python, every package, ffmpeg and the
 viewer inside, so it runs on any Windows 10/11 PC with nothing installed. Put it in any folder and double-click it. Like every
 other lolrec it keeps its settings, cache and log in `%LOCALAPPDATA%\lolrec` (see *Files*) and your games in your Videos
 folder, in `lolrec` (change that in Settings > Storage). It starts with Windows like above, but adds nothing to the Start menu
-(that is for a later installer). It never installs anything and does not restart itself when files change; to update, close
-lolrec (tray menu: *Quit lolrec*), replace `lolrec.exe` and start it.
+(that is for a later installer). It never installs anything and does not restart itself when files change; to update, run
+*Build lolrec.bat* again, or quit lolrec (tray menu), replace `lolrec.exe` and start it.
 (While running it unpacks about 35 MB into your Temp folder, and removes that when it ends. Some antivirus programs distrust
 single-file programs made this way: if yours blocks it, allow it. Without the slim ffmpeg - see `tools/ffmpeg-build` - the
 exe is 53 MB.)
@@ -57,7 +59,7 @@ it waits). It records every game by itself and shows a Windows notification when
 **What is recorded:** the League game window (not the rest of your screen - other windows on top of it are not in the video),
 at the window's own size but at most 1080p, 30 frames per second, made by your graphics card (NVIDIA, AMD or Intel; the
 processor does it if there is none) so the game is slowed down as little as possible. The sound is **the game's own sound only** (Windows can record
-one program's sound by itself) - not your music, Discord or voice chat, and it does not matter which speakers or headset you use. One hour is about 2 GB (less when little is happening; NVIDIA cards - other cards make bigger files).
+one program's sound by itself; this needs Windows 10 version 2004 or newer) - not your music, Discord or voice chat, and it does not matter which speakers or headset you use. One hour is about 2 GB (less when little is happening; NVIDIA cards - other cards make bigger files).
 You can change this in `config.json` (add the line; the file only lists what differs from the usual): `video_height` (e.g. 720), `video_fps` (60 is smoother, about 40% bigger),
 `video_quality` (default 30; lower = better picture and bigger files), `video_bitrate_mbps` (the most a busy moment may use)
 and `record_audio` (false = no sound).
@@ -84,6 +86,12 @@ or its sign-ins. (The same page is also available at http://127.0.0.1:8765 in an
 The viewer's bottom-left corner shows the recorder too: "Recorder on - waiting for a game", or a red dot and
 "Recording Kai'Sa - ARAM Mayhem". If something went wrong with a recording (e.g. the game window could not be filmed, so the
 game has no video), it says so there in orange, and a notification tells you right away.
+
+**When the recording stops:** after the nexus falls lolrec keeps recording while the end screen is up, and stops as soon as
+you click *Continue* and the game closes - within about a second - so your desktop or the launcher is not recorded. (If you
+leave the end screen open for 3 minutes it stops anyway; change `post_game_max_seconds` in config.json.)
+
+**Replays** you watch in the League client are not recorded.
 
 **Test it first:** start a *Practice Tool* game, play ~1 minute, quit. A notification should say "Game saved".
 
@@ -135,19 +143,16 @@ volume controls directly under the video (`M` mutes, `F` is fullscreen). The vol
 scrolls to keep it centered. It stops scrolling while your mouse is over the list, and if you scroll it by hand a *Follow video*
 button floats at the top or bottom edge of the list (whichever side the video is on); it also resumes by itself after a few seconds. The highlighted row always shows its **Clip** button, and
 pressing `C` clips the highlighted event without touching the mouse. Clicking an event highlights it right away while the
-3-second lead-in plays.
+3-second lead-in plays. Every event reads the same way: the champion who did it, an arrow, then who/what it was done to (one
+icon, or several for a multikill). Your own events read "You killed Ahri", "Zed killed you" and "Kai'Sa: Triple Kill".
 
 **Keys**: `N` / `P` next / previous marker (`P` before the first marker goes to the start, `N` after the last goes to the end),
-`,` and `.` step one frame, `I` / `O` set clip start / end, arrows skip 5 s, Space plays/pauses.
-
-**Events list**: every event shows the same way: the champion who did it, an arrow, then who/what it was done to (one icon, or
-several for a multikill). Your own events read "You killed Ahri", "Zed killed you" and "Kai'Sa: Triple Kill".
+`,` and `.` step one frame, `I` / `O` set clip start / end, `C` clips the highlighted event, arrows skip 5 s, Space
+plays/pauses, `M` mutes, `F` is fullscreen.
 
 **Resizing**: drag the thin bar between the left column (History / Clips) and the main area to make the column wider or narrower
 (double-click resets it). It can't get narrower than the width where its widest row still fits completely, so nothing is cut off and there is no sideways scrollbar. Drag the small handle above *Events* to make the list taller or shorter (never shorter than three rows); the video always takes the
 remaining height, so the window never gets a scrollbar. Both sizes are remembered in this browser.
-
-A clip you open shares the viewer's volume and mute, and the game video pauses behind it.
 
 **Clips**: press **Clip** on any event (or press `I`/`O` while watching) to set a range. Drag its gold edges on the timeline
 or type exact times. Choose a quality - *Balanced* (about the size of that stretch of the recording, often less), *Best* (at most about a quarter
@@ -156,7 +161,8 @@ bigger than it; a clip cannot look better than the recording), or *Fit under N M
 *Copy file*; press **Clip** again to make another one. *Close* just closes the panel without making anything. Clips are re-encoded, so they start and end on the exact frames you chose. They go to the
 clips folder, show up in the **Clips** tab, and have *Show in folder*, *Copy file* (puts the file on the Windows clipboard so
 you can paste it into Discord with Ctrl+V - untested on a real Windows machine so far) and *Delete* (hover a clip in the list, or open it).
-Open a clip and press **Rename** to give it (and its file) a new name. To put a clip into a web app like WhatsApp Web or Discord in the browser, use *Copy file* and press Ctrl+V in the chat, or *Show in folder* and drag the file from Explorer. (A web page cannot hand a real file to another web page; the planned native app can.)
+A clip you open shares the viewer's volume and mute, and the game video pauses behind it.
+Open a clip and press **Rename** to give it (and its file) a new name. To put a clip into a web app like WhatsApp Web or Discord in the browser, use *Copy file* and press Ctrl+V in the chat, or *Show in folder* and drag the file from Explorer.
 
 ## Storage and clean-up
 
@@ -170,7 +176,7 @@ games folder and moves with it.
 
 Only one rule can be active, so there is never any doubt about which limit applies. The settings show how much is used right
 now against the rule you picked, and the bottom-left of the window shows the same. The newest game is never deleted, and
-clips are never touched by clean-up. Changing the folder does not move existing games. The **Save** button is only active when
+clips are never touched by clean-up (nor do they count towards the GB limit). Changing the folder does not move existing games. The **Save** button is only active when
 something changed, and the dialog stays open after saving; click outside it (or Close) to leave.
 
 **Deleting by hand** (a game or a clip) moves the video to the **Recycle Bin**; restore it there and it is back in lolrec with
@@ -182,7 +188,7 @@ free space. Deleting a game never deletes clips you made from it.
 lolrec's own files are in `%LOCALAPPDATA%\lolrec` (paste that into Explorer's address bar; the usual place for a program's
 settings on Windows). Your games are where you chose in Settings > Storage (first start: `Videos\lolrec`).
 **The games and clips folders hold only videos** (`<date>_<champion>.mp4`, and your clips under their names). What lolrec knows
-about them is in `library/` in lolrec's folder: `games/<date>_<champion>.json` (roster, every raw game event, the derived
+about them is in `library/` in lolrec's data folder: `games/<date>_<champion>.json` (roster, every raw game event, the derived
 markers) and `clips/` (each clip's details and thumbnail). You can rename a video in Explorer and lolrec still recognises it.
 A video you move out of the folder simply disappears from lolrec until it is back.
 `config.json` (in the data folder) holds the settings that differ from the usual ones; most are in the viewer's Settings, the rest
@@ -213,11 +219,12 @@ you care). The raw event log is kept for every game.
 ## Notes and limits
 
 - Events come from League's Live Client API: kills, deaths, assists, objectives, roster and final scores. Augments are not in that feed.
-- Replays you watch in the League client are detected and not kept. Games that never start are discarded too.
+- A replay is recognised by what League starts the game with (the replay file); lolrec asks Windows for that, it does not
+  look inside the game. Games that never start are discarded.
 - If markers are consistently early/late in the video, nudge `sync_adjust_seconds` in `config.json`.
 - While a game is being recorded, its video is in `games/.recording` (picture and sound separately, so one failing never loses the
   other); when the game is over they are joined into `<date>_<champion>.mp4` without re-encoding, which takes a few seconds. If lolrec or
-  the PC dies mid-game, the next start moves the unfinished recording to `games/unfinished` (`video.mkv` plays in VLC). If
+  the PC dies mid-game, the next start moves the unfinished recording to `games/unfinished` (`video.mkv` plays in VLC; the sound is separate, in `audio.mka`). If
   the two cannot be joined, the raw files are kept in `games/unfinished` too. If the picture stops during a game, lolrec starts it
   again; the video stands still for that moment.
 - Recording the League window needs a graphics driver and Windows 10 (1903 or newer) that support Windows' own window capture -
@@ -226,19 +233,13 @@ you care). The raw event log is kept for every game.
   web page you happen to visit cannot delete your games.
 - Not endorsed by Riot Games. This only reads the game's official local Live Client API; it reads no memory and gives no in-game advantage.
 
-
-## When the recording stops
-After the game ends (the nexus falls) the recorder keeps recording while the end screen is up, and stops as soon as you click
-*Continue* and the game closes - within about a second - so your desktop or the launcher is not recorded. (If you leave the end
-screen open for 3 minutes it stops anyway; change `post_game_max_seconds` in config.json.)
-
 ## Developing (with Claude Code)
 Code changes need no restarting by hand: the running lolrec restarts itself a few seconds after its Python files change (once
 no game is being recorded), and `web/` files are served fresh, so press F5 in the viewer to see them. For working on just one
 part there are still `py viewer.py` (the viewer alone, on the port in config.json - quit lolrec first; it uses the same data folder) and
 `py recorder.py --no-video` (the recorder alone, in a console, without video).
 
-`py build.py` builds the portable `lolrec.exe` (it installs PyInstaller from `requirements-build.txt` the first time; options:
+`py build.py` (what *Build lolrec.bat* runs) builds the portable `lolrec.exe` (it installs PyInstaller from `requirements-build.txt` the first time; options:
 `--ffmpeg PATH` to put a different ffmpeg inside; by default the slim one of `tools/ffmpeg-build` when it was built). The `package` test suite builds it and runs it alone in an empty folder.
 
 The folder includes `CLAUDE.md` (project notes for Claude Code) and `tests/` (automated checks that drive the viewer in a headless

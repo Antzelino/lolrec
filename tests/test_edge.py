@@ -43,6 +43,11 @@ _orig = W.Capture
 W.Capture = lambda *a, **k: caps.append(_orig(*a, **k)) or caps[-1]
 ok(w._record_one(cfg, lc, {"gameMode": "ARAM", "gameTime": 5}, False) is None and caps[-1].discarded, "a replay is not kept (the recording is thrown away)")
 MODE["replay"] = False
+# the usual way to know: League started the game with a replay file (the answer above needs a League setting that is off)
+real_check, proc.watching_replay = proc.watching_replay, lambda: True
+n = len(starts)
+ok(w._record_one(cfg, lc, None, True) is None and len(starts) == n, "a replay file on the game's command line: nothing is filmed")
+proc.watching_replay = real_check
 # every game mode is recorded - even if an old config.json still lists record_modes (no longer a setting)
 class FakeSession:
     def __init__(self, *a, **k): self.stats = None
