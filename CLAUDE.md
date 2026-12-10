@@ -72,7 +72,9 @@ every point is answered (fixed, or explained why not).
 ## Key facts
 - Video time = game time + `video.offset` (median of poll clock time minus gameTime, minus the video's `rec_start`). Recording starts on the
   loading screen, so the timeline domain starts at game second 0.
-- The viewer has no native video controls (own Play/Mute/volume; right-click is blocked). Volume never affects exports.
+- The window behaves like an app: `app.js` blocks the browser's right-click menu, shortcuts (except copy/paste/select/undo, zoom,
+  F5), dragging (except clips) and drops; `winsys.prepare_window_profile` turns off Edge's selection pop-up in the window's profile.
+- The viewer has no native video controls (own Play/Mute/volume). Volume never affects exports.
 - Left column and Events list are resizable; the left column's minimum is *measured* from its widest row; the window must never
   show a scrollbar (video takes the leftover height). Events minimum = exactly 3 rows (`--row-h`).
 - Event rows always read: killer icon, arrow, victim icon(s), then text ("You killed Ahri", "Zed killed you", "Kai'Sa: Penta Kill").

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" spellcheck="false">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -93,15 +93,15 @@
   <section id="clipPanel" hidden>
     <div class="cp-row">
       <b>New clip</b>
-      <label>Start <input id="cpA" class="mono" size="9"></label>
-      <label>End <input id="cpB" class="mono" size="9"></label>
+      <label>Start <input autocomplete="off" id="cpA" class="mono" size="9"></label>
+      <label>End <input autocomplete="off" id="cpB" class="mono" size="9"></label>
       <span id="cpLen" class="mono sub"></span>
       <span class="grow"></span>
       <button id="cpPreview" class="btn sm">Preview</button>
       <button id="cpClose" class="btn sm" title="Close this panel without making a clip">Close</button>
     </div>
     <div class="cp-row">
-      <label>Name <input id="cpName" placeholder="optional" size="22"></label>
+      <label>Name <input autocomplete="off" id="cpName" placeholder="optional" size="22"></label>
       <label>Quality
         <select id="cpQuality">
           <option value="balanced">Balanced</option>
@@ -114,7 +114,7 @@
           <option value="custom">Fit under custom size...</option>
         </select>
       </label>
-      <label id="cpCustomWrap" hidden><input id="cpCustom" type="number" min="1" step="1" value="15" style="width:70px"> MB</label>
+      <label id="cpCustomWrap" hidden><input autocomplete="off" id="cpCustom" type="number" min="1" step="1" value="15" style="width:70px"> MB</label>
       <span class="grow"></span>
       <button id="cpCreate" class="btn primary">Create clip</button>
     </div>
@@ -153,15 +153,15 @@
   <div class="dlg-head"><b>Settings</b><span class="grow"></span><button class="btn sm" id="stClose">Close</button></div>
   <div class="st-grid">
     <h3>Storage</h3>
-    <label>Games folder <input id="stLib" class="wide"></label>
+    <label>Games folder <input autocomplete="off" id="stLib" class="wide"></label>
     <div class="sub" id="stLibNote"></div>
-    <label>Clips folder <input id="stClips" class="wide"></label>
+    <label>Clips folder <input autocomplete="off" id="stClips" class="wide"></label>
 
     <fieldset id="stLimit">
       <legend>Automatic clean-up</legend>
       <label class="chk"><input type="radio" name="limit" value="none"> Keep everything (I delete games myself)</label>
-      <label class="chk"><input type="radio" name="limit" value="games"> Keep the latest <input id="stMaxGames" type="number" min="1" step="1"> games</label>
-      <label class="chk"><input type="radio" name="limit" value="gb"> Use at most <input id="stMaxGb" type="number" min="1" step="1"> GB of disk space</label>
+      <label class="chk"><input type="radio" name="limit" value="games"> Keep the latest <input autocomplete="off" id="stMaxGames" type="number" min="1" step="1"> games</label>
+      <label class="chk"><input type="radio" name="limit" value="gb"> Use at most <input autocomplete="off" id="stMaxGb" type="number" min="1" step="1"> GB of disk space</label>
       <div id="stUsage" class="usage"><div id="stUsageText"></div><div class="meter" id="stUsageMeter" hidden><i></i></div></div>
       <div class="sub">When the limit is passed, the oldest games are deleted after your next recording. The newest game and your clips are never deleted.</div>
     </fieldset>
@@ -171,10 +171,10 @@
     <label class="chk"><input type="checkbox" id="stAutostart"> Start with Windows</label>
 
     <h3>Viewer</h3>
-    <label>When I click an event, jump to <input id="stLead" class="ms" type="number" min="0" max="9999" step="100"> ms before it</label>
+    <label>When I click an event, jump to <input autocomplete="off" id="stLead" class="ms" type="number" min="0" max="9999" step="100"> ms before it</label>
     <div class="st-line">
-      <label>Clip starts <input id="stBefore" class="ms" type="number" min="0" max="9999" step="100"> ms before an event</label>
-      <label>and ends <input id="stAfter" class="ms" type="number" min="0" max="9999" step="100"> ms after</label>
+      <label>Clip starts <input autocomplete="off" id="stBefore" class="ms" type="number" min="0" max="9999" step="100"> ms before an event</label>
+      <label>and ends <input autocomplete="off" id="stAfter" class="ms" type="number" min="0" max="9999" step="100"> ms after</label>
     </div>
     <div class="sub" id="stFfmpeg"></div>
   </div>

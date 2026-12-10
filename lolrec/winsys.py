@@ -4,6 +4,7 @@ Standard library only (the launcher uses it before the packages are installed). 
 only written to the test desktop log (see util.test_desktop), so tests never change the owner's PC."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -158,6 +159,27 @@ def _focus_viewer_window() -> bool:
     return bool(user32.SetForegroundWindow(hwnd))
 
 
+def prepare_window_profile() -> None:
+    """Switch off Edge's pop-up over selected text, in the profile of lolrec's window only (a page cannot do that, and your
+    own Edge is not touched). Call before opening the window: a running Edge would overwrite the file."""
+    path = WINDOW_PROFILE / "Default" / "Preferences"
+    try:
+        try:
+            prefs = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            prefs = {}
+        quick = prefs.setdefault("edge_quick_search", {})
+        if quick.get("show_mini_menu") is False:
+            return
+        quick["show_mini_menu"] = False
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name("Preferences.lolrec")
+        tmp.write_text(json.dumps(prefs), encoding="utf-8")
+        tmp.replace(path)
+    except Exception as e:
+        log(f"Could not set up the window's profile ({e}).")
+
+
 def app_window_command(url: str):
     """The command that opens lolrec's window, or None if there is no Edge/Chrome."""
     exe = _find_app_browser() if WINDOWS else None
@@ -180,6 +202,7 @@ def open_viewer(url: str) -> None:
         pass
     cmd = app_window_command(url)
     if cmd:
+        prepare_window_profile()
         try:
             subprocess.Popen(cmd, creationflags=0x00000008 | 0x00000200,   # detached: it lives on if lolrec restarts
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

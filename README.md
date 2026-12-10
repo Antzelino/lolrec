@@ -106,6 +106,9 @@ else's kills and multikills.
 
 **Layout**: the video, controls, timeline and Events list always fit the window with no page scrolling; the video and the Events list share the leftover height. Lists that scroll (Events, History, Clips) use a thin dark scrollbar that matches the page.
 
+**It behaves like an app**: no browser right-click menu, no pop-up over selected text, and no browser shortcuts (print, save, find, back
+and so on). You can still select and copy text (Ctrl+C), paste, zoom (Ctrl and +, -, 0 or the mouse wheel) and reload (F5).
+
 **Player**: there are no browser controls on the video. Click the video (or press Space) to play/pause, use the Play (▶/❚❚), Mute (speaker) and
 volume controls directly under the video (`M` mutes, `F` is fullscreen). The volume only affects this viewer, never exported clips. The speaker button shows the current sound: waves = sound on, an X = muted or volume 0; click it (or press `M`) to switch. Unmuting after turning the volume down to 0 brings back the volume you had before. Hover the volume slider (it lights up) and use the mouse wheel to change the volume in 5% steps.
 

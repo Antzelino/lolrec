@@ -2,6 +2,7 @@
 "Open lolrec" asks for it, and the real window appears, is called "LoL Recorder", and leaves nothing running when closed.
 (The real window is opened for a few seconds, off to the side; it never touches your own browser or its profile.)"""
 import ctypes
+import json
 import subprocess
 import sys
 import time
@@ -34,6 +35,17 @@ profile = [a for a in cmd if a.startswith("--user-data-dir=")]
 ok(profile and Path(profile[0].split("=", 1)[1]) == PROJ / "cache" / "window",
    "with a profile of its own inside lolrec's cache folder (your own browser, its tabs and its sign-ins are not touched)")
 ok("--disable-background-mode" in cmd, "and it does not stay running in the background after you close it")
+
+# Edge's pop-up over selected text is switched off in that profile, keeping whatever else is in it
+pf = PROJ / "cache" / "window" / "Default" / "Preferences"
+pf.parent.mkdir(parents=True, exist_ok=True)
+pf.write_text(json.dumps({"other": 1, "edge_quick_search": {"x": 2}}), encoding="utf-8")
+winsys.prepare_window_profile()
+ok(json.loads(pf.read_text(encoding="utf-8")) == {"other": 1, "edge_quick_search": {"x": 2, "show_mini_menu": False}},
+   "the selection pop-up is switched off in the window's profile, the rest of it is kept")
+pf.unlink()
+winsys.prepare_window_profile()
+ok(json.loads(pf.read_text(encoding="utf-8"))["edge_quick_search"] == {"show_mini_menu": False}, "also on a brand-new profile")
 
 # the tray's "Open lolrec": under the tests it is only logged
 winsys.open_viewer(BASE + "/")
@@ -92,6 +104,8 @@ def wait(cond, secs, what):
 w = wait(lambda: [x for x in tree_windows() if x[1] == winsys.PAGE_TITLE], 25, "the window")
 ok(w, f"the window appears and is called exactly {winsys.PAGE_TITLE!r}: {tree_windows()}")
 if w:
+    kept = json.loads(pf.read_text(encoding="utf-8")).get("edge_quick_search", {}).get("show_mini_menu")
+    ok(kept is False, f"the real window starts with the setting in place ({kept})")
     user32.PostMessageW(w[0][0], 0x0010, 0, 0)       # WM_CLOSE: what the X button does
     gone = wait(lambda: not browser_pids(), 20, "exit")
     ok(gone, f"closing the window ends it completely (still running: {sorted(browser_pids())})")

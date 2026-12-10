@@ -149,6 +149,19 @@ with sync_playwright() as p:
     ok(pg.evaluate("document.getElementById('dlgSettings').open"), "dragging out of a field and releasing outside does not close it")
     pg.click("#stClose")
     pg.wait_for_timeout(100)
+    # ---------- an app, not a web page: no browser menu / shortcuts / dragging; selecting, copying and zooming stay
+    blocked = pg.evaluate("""(keys) => keys.map(([key, mod]) => !document.body.dispatchEvent(
+        new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true, ...Object.fromEntries(mod.split('+').filter(Boolean).map(m => [m + 'Key', true]))})))""",
+        [["p","ctrl"], ["s","ctrl"], ["f","ctrl"], ["u","ctrl"], ["r","ctrl"], ["I","ctrl+shift"], ["ArrowLeft","alt"], ["F3",""], ["F12",""],
+         ["c","ctrl"], ["v","ctrl"], ["a","ctrl"], ["+","ctrl"], ["-","ctrl"], ["0","ctrl"], ["F5",""], ["ArrowLeft","ctrl"]])
+    ok(blocked == [True] * 9 + [False] * 8, f"browser shortcuts are off; copy, paste, zoom and F5 still work: {blocked}")
+    stopped = lambda sel, type: pg.evaluate("([s, t]) => !document.querySelector(s).dispatchEvent(new Event(t, {bubbles: true, cancelable: true}))", [sel, type])
+    ok(all(stopped(s, "contextmenu") for s in ("body", "#glist .item", "#stLib", "#video")), "no browser right-click menu anywhere")
+    ok(stopped("#glist .item .ic", "dragstart") and stopped("body", "drop"), "pictures cannot be dragged around and dropped files do nothing")
+    pg.dblclick("#clock", position={"x": 12, "y": 8})
+    ok(pg.evaluate("String(getSelection()).trim().length > 0"), "text can still be selected: " + repr(pg.evaluate("String(getSelection())")))
+    ok(pg.evaluate("[...document.querySelectorAll('input:not([type=radio],[type=checkbox],[type=range],[type=search])')].every(i => i.autocomplete === 'off' && !i.spellcheck)"),
+       "text boxes have no suggestions or spell-check underlines")
     b.close()
 
 print("\nconsole/page errors:", errors or "none")

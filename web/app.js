@@ -534,7 +534,8 @@ tl.addEventListener("pointerup", endDrag);
 tl.addEventListener("pointercancel", endDrag);
 tl.addEventListener("pointerleave", () => { if (!S.drag) hideHover(); });
 tl.addEventListener("wheel", e => {
-  if (!S.cur) return; e.preventDefault();
+  if (!S.cur || e.ctrlKey) return;                                    // Ctrl + wheel zooms the window, as everywhere
+  e.preventDefault();
   const [d0, d1] = domain(), w = S.v1 - S.v0, unit = e.deltaMode === 1 ? 33 : 1;
   if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
     const d = (e.deltaX || e.deltaY) * unit / viewW() * w; S.v0 += d; S.v1 += d;
@@ -587,8 +588,6 @@ function syncVolumeUI() {
   $("#btnPlay").classList.toggle("alt", !video.paused);                      // alt = "Pause" + two bars
 }
 video.addEventListener("click", togglePlay);
-video.addEventListener("contextmenu", e => e.preventDefault());
-$("#stage").addEventListener("contextmenu", e => e.preventDefault());
 video.addEventListener("play", syncVolumeUI); video.addEventListener("pause", syncVolumeUI);
 video.addEventListener("volumechange", syncVolumeUI);
 $("#btnPlay").onclick = e => { togglePlay(); e.currentTarget.blur(); };
@@ -617,6 +616,7 @@ function setVolume(v) {
 }
 let lastWheel = 0;
 $("#vol").addEventListener("wheel", e => {
+  if (e.ctrlKey) return;
   e.preventDefault(); e.stopPropagation();
   const cur = video.muted ? 0 : video.volume;
   // notches less than 0.6 s apart are one scroll; remember where it started, so Unmute after wheeling to 0 goes back there
@@ -678,6 +678,26 @@ function tick() {
   } else if (S.cur && lastClock !== "x") { lastClock = "x"; $("#clock").textContent = "no video - markers are shown on game time"; }
   requestAnimationFrame(tick);
 }
+
+/* ============================================================ behave like an app, not a web page
+   Switched off: the browser's right-click menu, its shortcuts (print, save, find, view source, back/forward...),
+   dragging things around and dropping files in. Kept: selecting text, copy/paste, zoom, F5. (Edge's pop-up over selected
+   text is a setting of the window's own profile: see lolrec/winsys.py. Ctrl+N/T/W cannot be blocked by a page.) */
+document.addEventListener("contextmenu", e => e.preventDefault());
+// clips are meant to be dragged out (onto Discord, a folder); nothing else is
+document.addEventListener("dragstart", e => { const el = e.target.closest ? e.target : e.target.parentElement; if (!el.closest(".clipitem[draggable=true]")) e.preventDefault(); });
+for (const type of ["dragover", "drop"]) document.addEventListener(type, e => e.preventDefault());   // a dropped file would replace the app
+// mouse "back" / "forward" side buttons
+for (const type of ["mousedown", "mouseup"]) document.addEventListener(type, e => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
+const CTRL_KEEP = new Set(["c", "x", "v", "a", "z", "y", "+", "-", "=", "0", "insert", "backspace", "delete", "arrowleft", "arrowright", "arrowup", "arrowdown", "home", "end"]);
+function browserShortcut(e) {
+  const k = (e.key || "").toLowerCase();
+  if (e.getModifierState("AltGraph")) return false;                   // AltGr types characters (it reads as Ctrl+Alt)
+  if (e.ctrlKey || e.metaKey) return e.shiftKey ? !["z", "+", "arrowleft", "arrowright", "home", "end"].includes(k) : !CTRL_KEEP.has(k);
+  if (e.altKey) return ["arrowleft", "arrowright", "home", "d", "e", "f"].includes(k);   // back / forward / home / menus
+  return ["f1", "f3", "f7", "f11", "f12", "browserback", "browserforward"].includes(k);
+}
+document.addEventListener("keydown", e => { if (browserShortcut(e)) e.preventDefault(); }, true);
 
 const k0 = e => (e.key || "").toLowerCase();
 document.addEventListener("keydown", e => {
