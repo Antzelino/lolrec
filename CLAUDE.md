@@ -53,15 +53,21 @@ every point is answered (fixed, or explained why not).
   runs a `Session` (`lolrec/session.py`), stops when the game is **left** (end screen closed), prunes old games.
 - `lolrec/analyzers.py` - turns events into timeline markers (`kill`, `death`, `assist`, `multikill`, `*_other`). Adding a marker
   type = one `@analyzer` function; **bump `ANALYSIS_VERSION` whenever analyzer output changes** (games are re-analyzed on start).
+  Multikills come from the game's own `Multikill` events (fake games in tests must send them), never from kill timing.
 - `lolrec/names.py` - readable names for monsters/turrets/minions (`SRU_Red.8.1` -> Red Brambleback).
 - `lolrec/storage.py` - library listing/summaries, retention (one rule: keep everything / latest N games / at most N GB; oldest
-  first; the newest game and clips are never deleted), delete, usage. **The user's folders hold only videos**
+  first; the newest game and clips are never deleted), delete, usage.
+  Deleting **by hand** moves the video to the Recycle Bin (`winsys.recycle`) and keeps the record, marked `deleted`, so a
+  restored file brings it back; automatic clean-up deletes for good. **The user's folders hold only videos**
   (`<games>/<id>.mp4`, `<clips>/<name>.mp4`); records and thumbnails are in `config.DATA/library/{games,clips}`. A record is
   shown only while its video is in the current folder (found by name, else by size = renamed). `adopt_old_games` /
   `clips.adopt_old_clips` move the pre-Dec-2026 layout (`<id>/game.json` + `video.mp4`; clip `.json`/`.jpg` beside the video).
-- `lolrec/clips.py`, `ffmpegutil.py` - frame-accurate clip export (ffmpeg bundled via imageio-ffmpeg), size-target two-pass encode.
+- `lolrec/clips.py`, `ffmpegutil.py` - frame-accurate clip export (ffmpeg bundled via imageio-ffmpeg). Balanced/Best are CRF with a
+  bitrate ceiling taken from that stretch of the recording; "fit under N MB" is a limit, not a goal (two-pass only if needed).
 - `lolrec/icons.py` - champion icons from Riot Data Dragon, cached in `cache/` by the server (the browser never contacts Riot).
 - `lolrec/config.py` - defaults + migration (`CONFIG_VERSION`). `config.json` (in the data folder) is the user's file: never commit or overwrite it.
+  It holds only what differs from `DEFAULTS` (plus `library_dir`), so changed defaults reach everyone; an empty `clips_dir`
+  means "inside the games folder".
 - `lolrec/server.py` + `web/` (`index.html`, `style.css`, `app.js`, vanilla JS, no build step) - the viewer on
   http://127.0.0.1:8765 (`viewer.py` runs it alone, for development/tests).
   Security: Host must be localhost, mutating requests need header `X-LolRec: 1` and a matching Origin, paths go through
@@ -74,12 +80,13 @@ every point is answered (fixed, or explained why not).
   `ffmpeg.exe` and a `lolrec.marker` inside; `requirements-build.txt`). Packaged, `config.FROZEN` is true: `ROOT` is the exe's folder (nothing is written there), `BUNDLE` (= `sys._MEIPASS`) holds `web/` and `ffmpeg.exe`; no pip step; nothing watches
   files. The launcher's child is `lolrec.exe --run-app` (dev: `app.pyw --run-app`; `winsys.launch_command` builds every such command:
   start-up entry, child). Detached copies are started with `PYINSTALLER_RESET_ENVIRONMENT=1` (else they would
-  share the unpack folder of a parent that exits). A killed exe leaves a `_MEI*` folder (~120 MB) in Temp; the launcher removes the
+  share the unpack folder of a parent that exits). A killed exe leaves a `_MEI*` folder (~35 MB) in Temp; the launcher removes the
   leftovers that contain `lolrec.marker` and are not in use. Never run a built exe on the real desktop from tests/scratch without
   the `LOLREC_TEST_*` variables (it would register itself in Windows start-up and use the real data folder). Also: Windows calls the null device
   a console, so start the exe with a pipe (not DEVNULL) to test the double-click path.
 - `PLAN-native-app.md` - what is done and what is left on the way to an app that just works (tray app, own capture, own window are done; an installer is the main open item). `README.md` - user-facing docs: **update it with every
-  user-visible change**.
+  user-visible change**. Its pictures are in `docs/screenshots/` (public on GitHub): taken from real games, with **every summoner
+  name and the chat blurred** (the owner's too); keep it that way when retaking them.
 
 ## Key facts
 - Video time = game time + `video.offset` (median of poll clock time minus gameTime, minus the video's `rec_start`). Recording starts on the

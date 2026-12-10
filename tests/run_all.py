@@ -58,6 +58,8 @@ SUITES = {
     "clips2": "browser",     # delete clips from the list
     "edge": "recorder",      # recorder edge cases: replays, game-mode filter, game never starts
     "api": "browser",        # viewer HTTP API, security guards, retention, icons, names
+    "export": "recorder",    # clip export: no quality setting or size limit makes a clip much bigger than the recording
+    "logic": "recorder",     # multikills as the game counts them; config.json holds only your own choices
     "package": "recorder",   # build.py makes the portable lolrec.exe; it runs alone in an empty folder, records, clips, recovers (last: the build is heavy)
 }
 LATE = {"package"}                                       # run after all the others have finished

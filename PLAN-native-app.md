@@ -25,7 +25,7 @@ click away. No other program to babysit, no console windows, no "run this, then 
 
 ### 1. Ready to share: an installer, then updates
 - Not tested on this PC: the slim ffmpeg's AMD (AMF) and Intel (QSV) encoders (they are built in; only NVENC could be tried).
-- One-file unpacks ~30 MB into Temp on every start (was 124 MB): fine for now.
+- One-file unpacks ~35 MB into Temp on every start (was 124 MB): fine for now.
 - **Later, a minimal installer** wrapped around the exe (per-user, no admin rights): Start-menu entry, start with Windows,
   uninstaller. It must never touch the games folder or `%LOCALAPPDATA%\lolrec` (settings, game and clip data, cache).
 - Updates: an update check on start against a releases page comes after the installer, not before.

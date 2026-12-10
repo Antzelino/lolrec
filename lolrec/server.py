@@ -126,7 +126,7 @@ def api_delete_game(gid):
     if summarize(_game_or_404(gid))["status"] == "recording":
         return err("this game is still being recorded", 409)
     try:
-        freed = delete_game(library_path(cfg()), gid)
+        freed = delete_game(library_path(cfg()), gid, to_bin=True)
     except OSError as e:
         return err(str(e), 409)
     return jsonify({"deleted": gid, "freedBytes": freed})
@@ -225,7 +225,10 @@ def api_clip_thumb(cid):
 @app.delete("/api/clips/<cid>")
 def api_clip_delete(cid):
     _clip_or_404(cid)
-    clipmod.delete_clip(cfg(), cid)
+    try:
+        clipmod.delete_clip(cfg(), cid)
+    except OSError as e:
+        return err(str(e), 409)
     return jsonify({"deleted": cid})
 
 
@@ -262,6 +265,24 @@ def api_clip_copy(cid):
 
 # ---------------------------------------------------------------- settings
 
+_picking = threading.Lock()
+
+
+@app.post("/api/pick-folder")
+def api_pick_folder():
+    """Open Windows' folder window on this PC and answer with what was chosen ({"path": null} if nothing was)."""
+    b = request.get_json(silent=True) or {}
+    if not _picking.acquire(blocking=False):
+        return err("a folder window is already open", 409)
+    try:
+        title = "Choose the clips folder" if b.get("what") == "clips" else "Choose the games folder"
+        return jsonify({"path": winsys.pick_folder(str(b.get("start") or ""), title)})
+    except OSError as e:
+        return err(str(e), 500)
+    finally:
+        _picking.release()
+
+
 def _check_writable_dir(path_str, what):
     p = Path(path_str).expanduser()
     if not p.is_absolute():
@@ -279,7 +300,8 @@ def _check_writable_dir(path_str, what):
 def api_settings_get():
     c = cfg()
     return jsonify({
-        "library_dir": c["library_dir"], "clips_dir": c["clips_dir"],
+        "library_dir": c["library_dir"],
+        "clips_dir": "" if c["clips_follow"] else c["clips_dir"],     # "" = the "clips" folder inside the games folder
         "max_games": c["max_games"], "max_total_gb": c["max_total_gb"],
         "clip_before_seconds": c["clip_before_seconds"], "clip_after_seconds": c["clip_after_seconds"],
         "seek_lead_seconds": c["seek_lead_seconds"],
@@ -296,9 +318,10 @@ def api_settings_set():
         for key, what in (("library_dir", "Games folder"), ("clips_dir", "Clips folder")):
             if key in b:
                 v = str(b[key]).strip()
-                if not v:
+                if not v and key == "library_dir":
                     raise ValueError(f"{what} cannot be empty")
-                _check_writable_dir(v, what)
+                if v:
+                    _check_writable_dir(v, what)
                 upd[key] = v
         if "max_games" in b:
             n = int(b["max_games"])

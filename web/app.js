@@ -221,12 +221,13 @@ function ask(title, text) {
 
 async function deleteGame(id) {
   const g = S.games.find(x => x.id === id); if (!g) return;
-  if (!await ask("Delete game?", `This ${g.champion || ""} game (${fmtBytes(g.sizeBytes)}) and its video will be deleted. Clips you made from it are kept.`)) return;
+  const what = g.hasVideo ? `(${fmtBytes(g.sizeBytes)}) and its video will be moved to the Recycle Bin` : "will be deleted";
+  if (!await ask("Delete game?", `This ${g.champion || ""} game ${what}. Clips you made from it are kept.`)) return;
   const wasCurrent = S.cur && S.cur.id === id;
   if (wasCurrent) { unloadVideo(); await sleep(300); }  // Windows will not delete a file that is still open
   try { await api(`/api/games/${enc(id)}`, {method: "DELETE"}); }
   catch (e) { toast(e.message, true); if (wasCurrent) await openGame(id); return; }
-  toast("Game deleted");
+  toast(g.hasVideo ? "Game moved to the Recycle Bin" : "Game deleted");
   await refreshLists();
   if (wasCurrent) { S.games.length ? await openGame(S.games[0].id) : clearGame(); }
 }
@@ -868,9 +869,9 @@ async function loadClips() {
 }
 async function deleteClip(id) {
   const clip = clipsCache.find(c => c.id === id);
-  if (!await ask("Delete clip?", `${clip ? `"${clip.name}"` : "This clip"} will be deleted.`)) return;
+  if (!await ask("Delete clip?", `${clip ? `"${clip.name}"` : "This clip"} will be moved to the Recycle Bin.`)) return;
   if (openClipId === id && $("#dlgClip").open) { const v = $("#dcVideo"); v.pause(); v.removeAttribute("src"); v.load(); await sleep(250); }
-  try { await api(`/api/clips/${enc(id)}`, {method: "DELETE"}); if ($("#dlgClip").open) $("#dlgClip").close(); toast("Clip deleted"); loadClips(); }
+  try { await api(`/api/clips/${enc(id)}`, {method: "DELETE"}); if ($("#dlgClip").open) $("#dlgClip").close(); toast("Clip moved to the Recycle Bin"); loadClips(); }
   catch (e) { toast(e.message, true); }
 }
 $("#clist").onclick = e => {
@@ -879,9 +880,18 @@ $("#clist").onclick = e => {
   if (act) { const id = clipsCache[+it.dataset.i].id; return act.dataset.act === "del" ? deleteClip(id) : copyClip(id); }
   const c = clipsCache[+it.dataset.i]; openClipId = c.id;
   endRename(); $("#dcTitle").textContent = c.name; $("#dcMeta").textContent = `${fmtClock(c.duration)} | ${fmtBytes(c.bytes)} | ${c.quality}`;
-  $("#dcVideo").src = `/api/clips/${enc(c.id)}/video`;
+  video.pause(); previewEnd = null;                                       // the game video does not play on behind the clip
+  clipVideo.volume = video.volume; clipVideo.muted = video.muted;          // one volume for lolrec
+  clipVideo.src = `/api/clips/${enc(c.id)}/video`;
   $("#dlgClip").showModal();
 };
+// ... in both directions: what you set on the clip's own controls holds for the game video too
+const clipVideo = $("#dcVideo");
+clipVideo.addEventListener("volumechange", () => {
+  if (!$("#dlgClip").open) return;
+  video.volume = clipVideo.volume; video.muted = clipVideo.muted;
+  prefs.volume = video.volume; prefs.muted = video.muted; savePrefs();
+});
 
 // renaming a clip, in the dialog: the title turns into a text field
 function endRename() {
@@ -951,13 +961,14 @@ function stFill(s) {
   $("#stBefore").value = toMs(s.clip_before_seconds); $("#stAfter").value = toMs(s.clip_after_seconds); $("#stLead").value = toMs(s.seek_lead_seconds);
   stUsage = s.usage;
   const u = s.usage;
-  $("#stLibNote").textContent = `${u.games} game${u.games === 1 ? "" : "s"} use${u.games === 1 ? "s" : ""} ${fmtBytes(u.usedBytes)} here; ${fmtBytes(u.freeBytes)} free of ${fmtBytes(u.totalBytes)} on this drive. If you change the folder, games already recorded stay in the old one.`;
+  $("#stLibNote").textContent = `${u.games} game${u.games === 1 ? "" : "s"} use${u.games === 1 ? "s" : ""} ${fmtBytes(u.usedBytes)} here; ${fmtBytes(u.freeBytes)} free of ${fmtBytes(u.totalBytes)} on this drive. If you change the folder, games and clips already saved stay in the old one.`;
   $("#stFfmpeg").textContent = s.ffmpeg ? "" : "ffmpeg was not found - clips cannot be made. Restart lolrec (Quit in its tray menu, then start it again): it installs it.";
   stSnap = stRead(); stSync();
 }
 // enable only the field that belongs to the chosen limit, redraw the "currently used" line, grey out Save when nothing changed
 function stSync() {
   const f = stRead(), m = f.limit.mode;
+  $("#stClips").placeholder = f.lib ? `${f.lib.replace(/[\\/]+$/, "")}\\clips` : "";    // where clips go while the field is empty
   $("#stMaxGames").disabled = m !== "games"; $("#stMaxGb").disabled = m !== "gb";
   const u = stUsage, used = fmtBytes(u.usedBytes), n = u.games, games = `${n} game${n === 1 ? "" : "s"}`;
   let frac = null, text;
@@ -974,6 +985,19 @@ function stSync() {
 $("#dlgSettings").addEventListener("input", stSync);
 $("#dlgSettings").addEventListener("change", stSync);
 
+// "Browse...": Windows' own folder window (opened by lolrec on this PC - a web page cannot get a folder's path itself)
+async function pickFolder(what) {
+  const field = $(what === "clips" ? "#stClips" : "#stLib"), buttons = [$("#stLibPick"), $("#stClipsPick")];
+  buttons.forEach(b => b.disabled = true);
+  try {
+    const {path} = await api("/api/pick-folder", {method: "POST", body: {what, start: field.value.trim() || field.placeholder}});
+    if (path) { field.value = path; stSync(); }
+  } catch (e) { $("#stMsg").textContent = e.message; }
+  buttons.forEach(b => b.disabled = false);
+}
+$("#stLibPick").onclick = () => pickFolder("games");
+$("#stClipsPick").onclick = () => pickFolder("clips");
+
 async function openSettings() {
   let s; try { s = await api("/api/settings"); } catch (e) { return toast(e.message, true); }
   stFill(s);
@@ -987,7 +1011,7 @@ async function showCleanupPlan() {
     box.hidden = false;
     box.innerHTML = `With the saved limit, <b>${p.games.length}</b> old game${p.games.length === 1 ? "" : "s"} (${fmtBytes(p.bytes)}) would be deleted. This happens automatically after your next recorded game. <button class="btn sm" id="stCleanNow">Clean up now</button>`;
     $("#stCleanNow").onclick = async () => {
-      if (!await ask("Delete old games?", `${p.games.length} old game(s), ${fmtBytes(p.bytes)}, will be deleted. Your clips are not touched.`)) return;
+      if (!await ask("Delete old games?", `${p.games.length} old game(s), ${fmtBytes(p.bytes)}, will be deleted for good (not to the Recycle Bin: this is to free space). Your clips are not touched.`)) return;
       if (S.cur && p.games.some(g => g.id === S.cur.id)) { unloadVideo(); await sleep(300); }
       const r = await api("/api/cleanup", {method: "POST"});
       toast(`Deleted ${r.deleted} game(s), freed ${fmtBytes(r.freedBytes)}`);

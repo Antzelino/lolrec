@@ -1,4 +1,4 @@
-"""The built-in recorder: films League's game window and records what you hear. No other program is needed.
+"""The built-in recorder: films League's game window and records the game's sound. No other program is needed.
 
 Video: ffmpeg grabs the window with Windows' own screen-capture API (the same one OBS's "Window Capture" uses) and
 encodes it on the graphics card (NVIDIA / AMD / Intel; the processor is the fallback), so the game barely notices.

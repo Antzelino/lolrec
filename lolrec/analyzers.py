@@ -18,7 +18,7 @@ ANALYZERS = []
 
 # Bump when analyzers change what they produce; games recorded with an older version are re-analyzed
 # automatically (see storage.upgrade_games).
-ANALYSIS_VERSION = 3
+ANALYSIS_VERSION = 4
 
 TIER_NAMES = {2: "Double Kill", 3: "Triple Kill", 4: "Quadra Kill", 5: "Penta Kill"}
 
@@ -110,43 +110,44 @@ def kills(game, cfg):
 
 @analyzer
 def multikills(game, cfg):
-    """Chains of kills by one champion, each within `multikill_window` seconds of the previous."""
-    window = float(cfg.get("multikill_window", 10.0))
+    """Multikills as the game itself counts them (it knows its own time limits, e.g. the longer one for a penta): it sends
+    a "Multikill" event with KillStreak 2, then 3, ... as a chain grows. One marker per chain, from its first kill to
+    its last."""
+    idx = _alias_index(game)
     me = (game.get("me") or {}).get("index")
-    by_killer = {}
+    kills_of = {}
     for k in champion_kills(game):
         if k["killer"] is not None:
-            by_killer.setdefault(k["killer"], []).append(k)
+            kills_of.setdefault(k["killer"], []).append(k)
+
+    chains = {}     # killer -> [(time of the chain's latest Multikill event, its streak)]
+    events = [e for e in game.get("events", []) if e.get("EventName") == "Multikill"]
+    for e in sorted(events, key=lambda e: float(e.get("EventTime", 0))):
+        i, n, t = idx.get(norm(e.get("KillerName"))), int(e.get("KillStreak") or 0), float(e.get("EventTime", 0))
+        if i is None or n < 2:
+            continue
+        mine = chains.setdefault(i, [])
+        if mine and (n > mine[-1][1] or (n == mine[-1][1] >= 5 and t - mine[-1][0] <= 30)):   # the same chain goes on
+            mine[-1] = (t, n)
+        else:
+            mine.append((t, n))
 
     out = []
-
-    def emit(killer_idx, chain):
-        n = len(chain)
-        if n < 2:
-            return
-        capped = min(n, 5)
-        name = TIER_NAMES[capped] + ("+" if n > 5 else "")
-        mine = me is not None and killer_idx == me
-        who = _players(game)[killer_idx]["champion"]
-        out.append({
-            "id": f"multi-{killer_idx}-{chain[0]['id']}",
-            "t": chain[0]["t"], "tEnd": chain[-1]["t"], "tier": n,
-            "type": "multikill" if mine else "multikill_other",
-            "label": f"{who}: {name}",
-            "data": {
-                "kills": n, "killer": who, "killerKind": "champion",
-                "victims": [_who(game, c["victim"], c["victimRaw"])[0] for c in chain],
-                "killTimes": [round(c["t"], 1) for c in chain],
-            },
-        })
-
-    for killer_idx, ks in by_killer.items():
-        chain = [ks[0]]
-        for k in ks[1:]:
-            if k["t"] - chain[-1]["t"] <= window:
-                chain.append(k)
-            else:
-                emit(killer_idx, chain)
-                chain = [k]
-        emit(killer_idx, chain)
+    for i, found in chains.items():
+        for t, n in found:
+            chain = [k for k in kills_of.get(i, []) if k["t"] <= t + 0.5][-n:]    # the n kills that made it
+            if not chain:
+                continue
+            who = _players(game)[i]["champion"]
+            out.append({
+                "id": f"multi-{i}-{chain[0]['id']}",
+                "t": chain[0]["t"], "tEnd": chain[-1]["t"], "tier": n,
+                "type": "multikill" if me is not None and i == me else "multikill_other",
+                "label": f"{who}: {TIER_NAMES[min(n, 5)]}{'+' if n > 5 else ''}",
+                "data": {
+                    "kills": n, "killer": who, "killerKind": "champion",
+                    "victims": [_who(game, c["victim"], c["victimRaw"])[0] for c in chain],
+                    "killTimes": [round(c["t"], 1) for c in chain],
+                },
+            })
     return out

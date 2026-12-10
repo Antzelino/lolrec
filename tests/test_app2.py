@@ -110,7 +110,7 @@ try:
         pg.click("#stSave")
         pg.wait_for_function("document.querySelector('#stMsg').textContent === 'Saved.'")
         cfg = json.loads((PROJ / "config.json").read_text())
-        ok(cfg["start_with_windows"] is True, "saved to config.json")
+        ok(cfg.get("start_with_windows", True) is True, "saved to config.json (true is the default, so it is not written out)")
         ok("autostart\ton" in desktop() and "app.pyw --autostart" in desktop().split("autostart\ton")[-1].splitlines()[0],
            "turning on Start with Windows adds lolrec to the Windows start-up list")
         pg.locator("#dlgSettings").screenshot(path=str(SHOTS / "app_settings.png"))

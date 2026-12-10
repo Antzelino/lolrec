@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import PROJ, SHOTS, BASE, UNWRITABLE, ffmpeg
+from common import PROJ, SHOTS, BASE, UNWRITABLE, DESKTOP_LOG, ffmpeg
 FFMPEG = ffmpeg()
 import requests
 import json
@@ -88,12 +88,14 @@ with sync_playwright() as p:
     # delete from the list, then the open one
     pg.hover("#glist .item.game >> nth=1"); gid = pg.get_attribute("#glist .item.game >> nth=1", "data-id")
     pg.click("#glist .item.game >> nth=1 >> [data-act=del]"); pg.wait_for_selector("#dlgAsk[open]")
+    ok("Recycle Bin" in pg.inner_text("#askText"), "it says the game goes to the Recycle Bin: " + pg.inner_text("#askText"))
     pg.screenshot(path=str(SHOTS / "ui2_ask.png"))
     pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
     ok(not pg.is_visible("#dlgAsk") and (PROJ / "games" / f"{gid}.mp4").exists(), "Delete asks first, in the app's own box; Esc keeps the game")
     pg.hover("#glist .item.game >> nth=1"); pg.click("#glist .item.game >> nth=1 >> [data-act=del]")
     pg.click("#askOk"); pg.wait_for_timeout(1200)
-    ok(len(pg.query_selector_all("#glist .item[data-id]")) == 2 and not (PROJ / "games" / f"{gid}.mp4").exists(), "Delete (with confirmation) removes the game and its folder")
+    ok(len(pg.query_selector_all("#glist .item[data-id]")) == 2 and not (PROJ / "games" / f"{gid}.mp4").exists(), "Delete (with confirmation) removes the game")
+    ok((DESKTOP_LOG.with_suffix(".bin") / f"{gid}.mp4").exists(), "its video is in the Recycle Bin")
     ok("game" in pg.inner_text("#storageText") and "free" in pg.inner_text("#storageText") and pg.is_hidden("#storageMeter"), f"storage line without a limit: {pg.inner_text('#storageText')!r}")
     cur = pg.evaluate("document.querySelector('#glist .item.sel')?.dataset.id")
     pg.click("#btnDelete"); pg.click("#askOk"); pg.wait_for_timeout(1500)
@@ -117,6 +119,19 @@ with sync_playwright() as p:
         const r = document.createRange(); r.selectNodeContents(a); return b.getBoundingClientRect().left - r.getBoundingClientRect().right; })()""")
     ok(0 <= gap <= 10, f"no wide gap between 'before an event' and 'and ends' ({gap:.0f}px)")
     pg.screenshot(path=str(SHOTS / "ui_settings.png"))
+    games = pg.input_value("#stLib")
+    ok(pg.input_value("#stClips") == "" and pg.get_attribute("#stClips", "placeholder") == games + "\\clips",
+       "the clips field is empty, showing the folder it follows: " + pg.get_attribute("#stClips", "placeholder"))
+    pick = DESKTOP_LOG.with_suffix(".pick")
+    pg.click("#stLibPick"); pg.wait_for_function("!document.getElementById('stLibPick').disabled")
+    ok(pg.input_value("#stLib") == games and pg.is_disabled("#stSave"), "Browse, then closing the folder window, changes nothing")
+    chosen = str(PROJ / "picked games"); pick.write_text(chosen, encoding="utf-8")
+    pg.click("#stLibPick"); pg.wait_for_function("document.getElementById('stLib').value.endsWith('picked games')")
+    ok(pg.is_enabled("#stSave") and pg.get_attribute("#stClips", "placeholder") == chosen + "\\clips",
+       "the folder chosen with Browse is filled in, and the clips folder follows")
+    pg.click("#stClipsPick"); pg.wait_for_function("document.getElementById('stClips').value.endsWith('picked games')")
+    ok(True, "Browse fills in the clips folder too")
+    pick.unlink(); pg.fill("#stClips", ""); pg.fill("#stLib", games)
     pg.screenshot(path=str(SHOTS / "ui_settings_viewer.png"), clip=pg.locator("#stLead").evaluate("""e => { const r = e.closest('.st-grid').getBoundingClientRect(), l = e.getBoundingClientRect();
         return {x: r.left, y: l.top - 70, width: r.width, height: 130}; }"""))
     pg.check("input[name=limit][value=games]"); ok(pg.is_enabled("#stMaxGames") and pg.is_disabled("#stMaxGb") and pg.is_enabled("#stSave"), "choosing 'latest N games' enables only that number, and Save lights up")
@@ -127,7 +142,7 @@ with sync_playwright() as p:
     ok(pg.is_visible("#dlgSettings") and "Saved." == pg.inner_text("#stMsg"), "Save keeps the dialog open and confirms: " + pg.inner_text("#stMsg"))
     ok(pg.is_disabled("#stSave"), "Save is greyed out again after saving")
     saved = json.loads((PROJ / "config.json").read_text())
-    ok(saved["max_games"] == 1 and saved["max_total_gb"] == 0 and saved["seek_lead_seconds"] == 1, f"only one limit is stored: games={saved['max_games']} gb={saved['max_total_gb']}")
+    ok(saved["max_games"] == 1 and saved.get("max_total_gb", 0) == 0 and saved["seek_lead_seconds"] == 1, f"only one limit is stored: games={saved['max_games']} gb={saved.get('max_total_gb', 0)}")
     # after "Saved." the page still reloads its config and the sidebar; give that a moment (it is quick, but not instant under load)
     try: pg.wait_for_function("S.cfg.seekLead === 1 && document.getElementById('storageText').textContent.includes('of 1 games')", timeout=5000)
     except Exception: pass
@@ -138,7 +153,7 @@ with sync_playwright() as p:
     pg.check("input[name=limit][value=gb]"); pg.fill("#stMaxGb", "0.00001")
     ok("Over the limit" in pg.inner_text("#stUsageText") and pg.evaluate("document.getElementById('stUsageMeter').classList.contains('over')"), "an exceeded limit is called out in red: " + pg.inner_text("#stUsageText"))
     pg.fill("#stMaxGb", "250"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
-    saved = json.loads((PROJ / "config.json").read_text()); ok(saved["max_games"] == 0 and saved["max_total_gb"] == 250, "switching to a size limit clears the games limit")
+    saved = json.loads((PROJ / "config.json").read_text()); ok(saved.get("max_games", 0) == 0 and saved["max_total_gb"] == 250, "switching to a size limit clears the games limit")
     ok(pg.is_hidden("#stUsageMeter") is False and "of 250 GB" in pg.inner_text("#stUsageText"), "size usage: " + pg.inner_text("#stUsageText"))
     pg.fill("#stLead", "2500"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
     ok(json.loads((PROJ / "config.json").read_text(encoding="utf-8"))["seek_lead_seconds"] == 2.5 and pg.input_value("#stLead") == "2500",

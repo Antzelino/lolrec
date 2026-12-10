@@ -287,7 +287,7 @@ class Supervisor:
 
 def forget_old_unpacks() -> None:
     """lolrec.exe unpacks itself into a _MEI... folder in Temp and removes it when it ends. If it was killed (power cut,
-    Windows shutting down, Task Manager), that folder stays (about 100 MB). Remove such leftovers of lolrec - never one
+    Windows shutting down, Task Manager), that folder stays (about 35 MB). Remove such leftovers of lolrec - never one
     that is in use: Windows will not rename a folder with a running program inside."""
     if not FROZEN:
         return

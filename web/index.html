@@ -105,7 +105,7 @@
       <label>Quality
         <select id="cpQuality">
           <option value="balanced">Balanced</option>
-          <option value="best">Best (large file)</option>
+          <option value="best">Best</option>
           <option value="size:8">Fit under 8 MB</option>
           <option value="size:10">Fit under 10 MB</option>
           <option value="size:25">Fit under 25 MB</option>
@@ -157,9 +157,12 @@
   <div class="dlg-head"><b>Settings</b><span class="grow"></span><button class="btn sm" id="stClose">Close</button></div>
   <div class="st-grid">
     <h3>Storage</h3>
-    <label>Games folder <input autocomplete="off" id="stLib" class="wide"></label>
+    <div class="st-folder"><label>Games folder <input autocomplete="off" id="stLib" class="wide"></label>
+      <button type="button" class="btn sm" id="stLibPick">Browse...</button></div>
     <div class="sub" id="stLibNote"></div>
-    <label>Clips folder <input autocomplete="off" id="stClips" class="wide"></label>
+    <div class="st-folder"><label>Clips folder <input autocomplete="off" id="stClips" class="wide"></label>
+      <button type="button" class="btn sm" id="stClipsPick">Browse...</button></div>
+    <div class="sub">Leave the clips folder empty to keep clips in a "clips" folder inside the games folder.</div>
 
     <fieldset id="stLimit">
       <legend>Automatic clean-up</legend>

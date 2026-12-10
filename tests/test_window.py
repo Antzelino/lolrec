@@ -115,6 +115,31 @@ for pid in browser_pids():                           # (only if something went w
     except psutil.Error:
         pass
 
+# "Browse..." in Settings: Windows' real folder window. It opens on the test folder, and its buttons are pressed for it
+# (the tests of the page only pretend to choose a folder).
+import threading                                      # noqa: E402
+
+
+def folder_window(button):
+    """Open the folder window, press `button` (1 = Select folder, 2 = Cancel). Returns (window found, its answer)."""
+    title = f"lolrec test: choose a folder ({button})"
+    answer = {}
+    t = threading.Thread(target=lambda: answer.update(path=winsys._folder_dialog(str(PROJ / "games"), title)), daemon=True)
+    t.start()
+    user32.FindWindowW.restype = wintypes.HWND
+    hwnd = wait(lambda: user32.FindWindowW("#32770", title), 15, "the folder window")
+    time.sleep(1.0)                                   # let it finish showing the folder
+    if hwnd:
+        user32.PostMessageW(wintypes.HWND(hwnd), 0x0111, button, 0)      # WM_COMMAND
+    t.join(10)
+    return bool(hwnd), answer.get("path", "no answer")
+
+
+found, path = folder_window(1)
+ok(found and path == str(PROJ / "games"), f"the folder window opens at the current folder, and 'Select folder' returns it: {path!r}")
+found, path = folder_window(2)
+ok(found and path is None, f"Cancel chooses nothing: {path!r}")
+
 fails = res.count(False)
 print(f"{res.count(True)} passed, {fails} failed")
 raise SystemExit(1 if fails else 0)

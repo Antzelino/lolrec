@@ -50,13 +50,15 @@ ok(requests.get(B + "/api/config").json()["seekLead"] == 3, "jump-back default i
 # an older config.json (v2) that still has the removed settings is cleaned up automatically, other values kept
 cf = PROJ / "config.json"; old_cfg = json.loads(cf.read_text(encoding="utf-8"))
 cf.write_text(json.dumps({**old_cfg, "config_version": 2, "video_fps": 60, "start_on_loading_screen": False, "record_modes": ["ARAM"], "clip_before_seconds": 4,
-                                 "obs": {"host": "localhost", "port": 4455, "password": "secret"}, "obs_autostart": True, "remux_mkv_to_mp4": True}), encoding="utf-8")
+                                 "obs": {"host": "localhost", "port": 4455, "password": "secret"}, "obs_autostart": True, "remux_mkv_to_mp4": True,
+                                 "multikill_window": 10.0, "clips_dir": str(lib / "clips"), "clip_after_seconds": 6}), encoding="utf-8")
 requests.get(B + "/api/settings")
 new_cfg = json.loads(cf.read_text(encoding="utf-8"))
-ok(new_cfg["config_version"] == 5 and new_cfg.get("video_fps") == 30 and "start_on_loading_screen" not in new_cfg and "record_modes" not in new_cfg
+ok(new_cfg["config_version"] == 6 and "video_fps" not in new_cfg and "start_on_loading_screen" not in new_cfg and "record_modes" not in new_cfg
    and not {"obs", "obs_autostart", "remux_mkv_to_mp4"} & set(new_cfg)
-   and new_cfg["clip_before_seconds"] == 4 and new_cfg["library_dir"] == old_cfg["library_dir"],
-   "old config.json: the removed settings (Recording, OBS) are dropped, everything else is kept")
+   and "multikill_window" not in new_cfg and "clips_dir" not in new_cfg and "clip_before_seconds" not in new_cfg
+   and new_cfg["clip_after_seconds"] == 6 and new_cfg["library_dir"] == old_cfg["library_dir"],
+   "old config.json: removed settings and spelled-out defaults are dropped, your own choices are kept")
 cf.write_text(json.dumps(old_cfg), encoding="utf-8")
 
 # --- retention (no keep: oldest first, newest always safe)
@@ -75,7 +77,18 @@ ok(r["deleted"] == 1 and not video(oldest).exists() and not record(oldest).exist
 ok(requests.get(B + "/api/storage").json()["games"] == 2, "storage usage reports 2 games")
 
 # --- manual delete
-ok(requests.delete(f"{B}/api/games/{mid}", headers=H).status_code == 200 and not video(mid).exists() and not record(mid).exists(), "manual delete removes the video and its data")
+BIN = DESKTOP_LOG.with_suffix(".bin")       # stands in for the Recycle Bin under the tests
+ok(requests.delete(f"{B}/api/games/{mid}", headers=H).status_code == 200 and not video(mid).exists() and (BIN / f"{mid}.mp4").exists(),
+   "manual delete moves the video to the Recycle Bin")
+ok(f"recycle\t{video(mid).resolve()}" in DESKTOP_LOG.read_text(encoding="utf-8"), "...through the Recycle Bin call")
+ok(mid not in [x["id"] for x in requests.get(B + "/api/games").json()], "the deleted game is gone from the list")
+(BIN / f"{mid}.mp4").rename(video(mid))      # "Restore" in the Recycle Bin
+back = [x for x in requests.get(B + "/api/games").json() if x["id"] == mid]
+ok(bool(back) and bool(back[0]["champion"]) and requests.get(f"{B}/api/games/{mid}").json()["markers"], "a restored video brings its game back, events and all")
+ok(requests.delete(f"{B}/api/games/{mid}", headers=H).status_code == 200, "and it can be deleted again")
+video(mid).write_bytes(b"another file of that name")
+ok(mid not in [x["id"] for x in requests.get(B + "/api/games").json()], "a different file under the same name is not the deleted game")
+video(mid).unlink()
 ok(requests.delete(f"{B}/api/games/{mid}", headers=H).status_code == 404, "deleting again -> 404")
 requests.post(B + "/api/settings", headers=H, json={"max_games": 0, "max_total_gb": 0})
 
@@ -90,8 +103,29 @@ cfgfile = json.loads((PROJ / "config.json").read_text())
 ok(cfgfile["library_dir"].endswith("games") and cfgfile["live_client_url"].endswith("29991"), "config.json keeps unrelated settings after saves")
 r = requests.post(B + "/api/games/%s/reveal" % newest, headers=H)
 logged = DESKTOP_LOG.read_text(encoding="utf-8") if DESKTOP_LOG.exists() else ""
-ok(r.status_code == 200 and logged.startswith("reveal\t") and newest in logged,
+ok(r.status_code == 200 and "reveal\t" in logged and newest in logged,
    f"Show in folder asks for the right game, and under the tests it only logs (no real Explorer window): {logged.strip()!r}")
+
+# --- choosing folders: "Browse..." (the window itself is tried by the "window" suite), and clips following the games folder
+PICK = DESKTOP_LOG.with_suffix(".pick")      # what is "chosen" in the folder window under the tests
+r = requests.post(B + "/api/pick-folder", headers=H, json={"what": "games", "start": str(lib)})
+ok(r.json() == {"path": None}, f"closing the folder window chooses nothing: {r.json()}")
+PICK.write_text(str(lib), encoding="utf-8")
+ok(requests.post(B + "/api/pick-folder", headers=H, json={"what": "games"}).json() == {"path": str(lib)}, "the chosen folder comes back")
+PICK.unlink()
+ok(requests.post(B + "/api/pick-folder", json={}).status_code == 403, "another web page cannot open the folder window")
+st = requests.get(B + "/api/settings").json()
+ok(st["clips_dir"] == "" and st["library_dir"] == str(lib), f"the clips folder is not fixed: {st['clips_dir']!r}")
+requests.post(B + "/api/settings", headers=H, json={"clips_dir": str(lib / "clips")})
+ok("clips_dir" not in json.loads(cf.read_text(encoding="utf-8")), "choosing the usual place does not fix it either")
+other = PROJ / "other games"
+requests.post(B + "/api/settings", headers=H, json={"library_dir": str(other), "clips_dir": ""})
+ok(requests.get(B + "/api/storage").json()["clipsDir"] == str(other / "clips"), "clips follow the games folder")
+requests.post(B + "/api/settings", headers=H, json={"clips_dir": str(PROJ / "own clips")})
+requests.post(B + "/api/settings", headers=H, json={"library_dir": str(lib)})
+ok(requests.get(B + "/api/storage").json()["clipsDir"] == str(PROJ / "own clips"), "a clips folder of your own stays")
+requests.post(B + "/api/settings", headers=H, json={"clips_dir": ""})
+ok(requests.get(B + "/api/storage").json()["clipsDir"] == str(lib / "clips"), "emptying the field goes back to following")
 
 # --- the games folder holds only videos; data lives in lolrec's data folder
 ok(sorted(p.name for p in lib.iterdir() if p.is_file()) == [f"{newest}.mp4"], f"only the video is in the games folder: {[p.name for p in lib.iterdir()]}")

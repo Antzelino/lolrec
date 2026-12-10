@@ -1,4 +1,7 @@
-"""Configuration: defaults + config.json in lolrec's data folder (created on first run)."""
+"""Configuration: defaults + config.json in lolrec's data folder (created on first run).
+
+config.json holds only what differs from the defaults (plus where the games go), so that a better default in a later
+version reaches everybody who did not choose something else."""
 from __future__ import annotations
 
 import copy
@@ -27,7 +30,7 @@ def _data_dir() -> Path:
 DATA = _data_dir()
 CONFIG_PATH = DATA / "config.json"
 
-CONFIG_VERSION = 5   # bump when a default changes in a way that existing config files must pick up
+CONFIG_VERSION = 6   # bump when a default changes in a way that existing config files must pick up
 
 DEFAULTS = {
     # Where recordings + game data are stored (relative paths are relative to lolrec's data folder).
@@ -45,7 +48,7 @@ DEFAULTS = {
     "video_height": 1080,          # a taller game window is scaled down to this (the shape stays the same)
     "video_quality": 30,           # lower = better picture and bigger files (about 2 GB per hour at 30)
     "video_bitrate_mbps": 10,      # the most a busy moment may use
-    "record_audio": True,          # also record what you hear (the default speakers: game sound and voice chat)
+    "record_audio": True,          # also record the game's own sound (not music, voice chat or other programs)
     # Start lolrec in the background when you sign in to Windows (the Windows start-up list is kept in sync with this).
     "start_with_windows": True,
     "poll_interval": 1.0,
@@ -57,8 +60,6 @@ DEFAULTS = {
     "lost_grace_seconds": 20,
     # Extra names that count as "you" (normally detected automatically).
     "my_names": [],
-    # Kills by one champion closer together than this many seconds form a multikill.
-    "multikill_window": 10.0,
     # Nudge video/event sync (seconds). Positive = markers land later in the video.
     "sync_adjust_seconds": 0.0,
     # When you click a marker, start playback this many seconds before it.
@@ -97,6 +98,38 @@ def _resolve(p: str) -> Path:
     return path if path.is_absolute() else DATA / path
 
 
+def _same_path(a: str, b: Path) -> bool:
+    return os.path.normcase(os.path.abspath(_resolve(a))) == os.path.normcase(os.path.abspath(b))
+
+
+def _only_changes(raw: dict) -> dict:
+    """`raw` without the settings that say what the default says anyway. The games folder always stays: it must not
+    move because a default did."""
+    def differs(settings, defaults):
+        out = {}
+        for k, v in settings.items():
+            if isinstance(v, dict) and isinstance(defaults.get(k), dict):
+                v = differs(v, defaults[k])
+                if v:
+                    out[k] = v
+            elif k == "library_dir" or k not in defaults or v != defaults[k]:
+                out[k] = v
+        return out
+
+    out = differs(raw, DEFAULTS)
+    # a clips folder that is just the "clips" folder inside the games folder is the default: it follows the games folder
+    if out.get("clips_dir") and _same_path(out["clips_dir"], _resolve(out.get("library_dir", DEFAULTS["library_dir"])) / "clips"):
+        del out["clips_dir"]
+    return out
+
+
+def _write(raw: dict) -> None:
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CONFIG_PATH.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, CONFIG_PATH)
+
+
 def _migrate() -> None:
     """One-time changes to an existing config.json (config.json from v1 spelled out every default)."""
     raw = _read_raw()
@@ -114,30 +147,27 @@ def _migrate() -> None:
     # v5: much smaller recordings, at 30 pictures a second instead of 60
     if raw.get("video_fps") == 60:   # the old default
         raw["video_fps"] = 30
+    # v6: multikills are the game's own; earlier versions wrote every default into the file
+    raw.pop("multikill_window", None)
+    raw = _only_changes(raw)
     raw["config_version"] = CONFIG_VERSION
-    tmp = CONFIG_PATH.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, CONFIG_PATH)
+    _write(raw)
 
 
 def load_config() -> dict:
     """Read config.json fresh (cheap), so both programs notice changes made in the viewer's settings."""
     if not CONFIG_PATH.exists():
-        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        CONFIG_PATH.write_text(json.dumps({**DEFAULTS, "config_version": CONFIG_VERSION}, indent=2), encoding="utf-8")
+        _write({"library_dir": DEFAULTS["library_dir"], "config_version": CONFIG_VERSION})
     _migrate()
     cfg = _merge(DEFAULTS, _read_raw())
     lib = _resolve(cfg["library_dir"])
     cfg["library_dir"] = str(lib)
-    cfg["clips_dir"] = str(_resolve(cfg["clips_dir"])) if cfg.get("clips_dir") else str(lib / "clips")
+    cfg["clips_follow"] = not cfg.get("clips_dir")      # no folder of their own: inside the games folder
+    cfg["clips_dir"] = str(lib / "clips") if cfg["clips_follow"] else str(_resolve(cfg["clips_dir"]))
     return cfg
 
 
 def update_config(updates: dict) -> dict:
     """Merge `updates` into config.json (keeping everything else) and return the new full config."""
-    raw = _merge(_read_raw(), updates)
-    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = CONFIG_PATH.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, CONFIG_PATH)
+    _write(_only_changes(_merge(_read_raw(), updates)))
     return load_config()

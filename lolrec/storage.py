@@ -16,6 +16,7 @@ from pathlib import Path
 from .config import DATA
 from .names import game_mode_name
 from .util import log, read_json, write_json_atomic
+from .winsys import recycle
 
 GAMES_DB = DATA / "library" / "games"
 CLIPS_DB = DATA / "library" / "clips"
@@ -46,12 +47,14 @@ class VideoFolder:
         self.folder = Path(folder)
         self._sizes = None
 
-    def find(self, name: str, size=None):
+    def find(self, name: str, size=None, exact=False):
+        """exact: only the file of that name with that size, and no search under other names (for a video that was
+        deleted in lolrec: it is back when the Recycle Bin restores it, to its own name)."""
         if name:
             f = self.folder / name
-            if f.is_file():
+            if f.is_file() and not (exact and size and f.stat().st_size != size):
                 return f
-        if not size:
+        if not size or exact:
             return None
         if self._sizes is None:
             self._sizes = {}
@@ -91,12 +94,14 @@ def _locate(game: dict, videos: VideoFolder) -> bool:
     if not v:
         game["_video"] = None
         return same_folder(game.get("folder"), videos.folder)
-    f = videos.find(v.get("file"), v.get("size"))
+    f = videos.find(v.get("file"), v.get("size"), exact=game.get("deleted"))
     if f is None:
         return False
     game["_video"] = f
-    if f != videos.folder / v["file"]:      # renamed: remember the new name
-        game["video"] = {**v, "file": f.name}
+    restored = game.pop("deleted", False)       # back from the Recycle Bin
+    if f != videos.folder / v["file"] or restored:      # renamed: remember the new name
+        if f != videos.folder / v["file"]:
+            game["video"] = {**v, "file": f.name}
         try:
             save_game(game)
         except OSError:
@@ -238,21 +243,35 @@ def summarize(game: dict) -> dict:
 
 # ------------------------------------------------------------------ changing the library
 
-def delete_game(lib: Path, gid: str) -> int:
-    """Delete a game's video and record; returns bytes freed. Retries because Windows locks files that are playing."""
+def delete_game(lib: Path, gid: str, to_bin: bool = False) -> int:
+    """Delete a game; returns the size of its video. Retries because Windows locks files that are playing.
+
+    to_bin (deleting by hand): the video goes to the Recycle Bin and the game's data stays, marked as deleted, so that
+    restoring the file brings the game back. Otherwise (automatic clean-up, which is there to free space) both are gone."""
     game = find_game(lib, gid)
     if not game:
         raise FileNotFoundError(gid)
     size, video = video_size(game), game["_video"]
+    record = game_record_path(gid)
+    # still in an old game folder (not moved out yet): the folder goes as a whole
+    old_folder = bool(video) and video.parent.name == gid and not same_folder(video.parent, lib)
     last = None
     for _ in range(6):
         try:
-            if video:
-                video.unlink(missing_ok=True)
-            game_record_path(gid).unlink(missing_ok=True)
-            _cache.pop(str(game_record_path(gid)), None)
-            if video and video.parent.name == gid and not same_folder(video.parent, lib):   # still in an old game folder
-                shutil.rmtree(video.parent, ignore_errors=True)
+            if to_bin and video:
+                recycle(video.parent if old_folder else video)
+                mtime = record.stat().st_mtime
+                game["video"] = {**game["video"], "size": size}
+                game["deleted"] = True
+                save_game(game)
+                os.utime(record, (mtime, mtime))   # (how old an unfinished recording is must not change)
+            else:
+                if video:
+                    video.unlink(missing_ok=True)
+                record.unlink(missing_ok=True)
+                if old_folder:
+                    shutil.rmtree(video.parent, ignore_errors=True)
+            _cache.pop(str(record), None)
             return size
         except OSError as e:
             last = e

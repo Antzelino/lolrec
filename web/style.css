@@ -160,6 +160,9 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 #dcMeta { padding: 8px 14px; }
 .st-grid { padding: 4px 14px 12px; display: flex; flex-direction: column; gap: 8px; max-height: 70vh; overflow: auto; }
 .st-grid input.wide { width: 100%; }
+.st-folder { display: flex; gap: 6px; align-items: flex-end; }   /* a folder: its field and "Browse..." */
+.st-folder label { flex: 1; }
+.st-folder .btn { height: 25px; }
 .st-grid label { flex-wrap: wrap; }
 .st-grid input[type=number] { width: 90px; }
 .st-grid input.ms { width: 68px; }                 /* up to 4 digits (milliseconds) plus the spinner */

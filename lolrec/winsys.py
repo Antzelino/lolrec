@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import webbrowser
 from pathlib import Path
 
@@ -100,6 +101,115 @@ def open_file(path) -> None:
         os.startfile(str(path))
     else:
         subprocess.Popen(["xdg-open", str(path)])
+
+
+# ------------------------------------------------------------------ Recycle Bin
+
+def recycle(path) -> None:
+    """Move a file or folder to the Recycle Bin, as Explorer's Delete does. Raises OSError if it is still there after
+    (e.g. it is open somewhere). A drive without a Recycle Bin: Windows asks before it deletes for good."""
+    path = Path(path).resolve()
+    log_file = os.environ.get("LOLREC_TEST_DESKTOP_LOG")
+    if test_desktop("recycle", path):      # tests: a folder of their own stands in for the Recycle Bin
+        bin_dir = Path(log_file).with_suffix(".bin")
+        bin_dir.mkdir(exist_ok=True)
+        os.replace(path, bin_dir / path.name)
+        return
+    if not WINDOWS:
+        raise OSError("the Recycle Bin is only on Windows")
+    import ctypes
+    from ctypes import wintypes
+
+    class OPERATION(ctypes.Structure):      # SHFILEOPSTRUCTW
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", ctypes.c_void_p), ("pTo", ctypes.c_void_p),
+                    ("fFlags", wintypes.WORD), ("fAnyOperationsAborted", wintypes.BOOL), ("hNameMappings", ctypes.c_void_p),
+                    ("lpszProgressTitle", wintypes.LPCWSTR)]
+
+    names = ctypes.create_unicode_buffer(str(path) + "\0")     # a list of names: ends with an empty one
+    # delete (3): into the bin (0x40), no questions or windows (0x10 0x400 0x4), but ask if it cannot go there (0x4000)
+    op = OPERATION(None, 3, ctypes.cast(names, ctypes.c_void_p), None, 0x40 | 0x10 | 0x400 | 0x4 | 0x4000)
+    ole32 = ctypes.WinDLL("ole32")
+    ole32.CoInitializeEx(None, 2)
+    try:
+        failed = ctypes.WinDLL("shell32").SHFileOperationW(ctypes.byref(op))
+    finally:
+        ole32.CoUninitialize()
+    if failed or op.fAnyOperationsAborted or path.exists():
+        raise OSError(f"could not move {path.name} to the Recycle Bin (is it still open somewhere?)")
+
+
+# ------------------------------------------------------------------ choosing a folder
+
+def pick_folder(start: str = "", title: str = "Choose a folder"):
+    """Windows' own "select folder" window, opened at `start`. Returns the chosen folder, or None if it was closed.
+    Blocks until then."""
+    log_file = os.environ.get("LOLREC_TEST_DESKTOP_LOG")
+    if test_desktop("pick-folder", start):      # tests: the "chosen" folder is in a file next to the log
+        answer = Path(log_file).with_suffix(".pick")
+        return answer.read_text(encoding="utf-8").strip() or None if answer.is_file() else None
+    if not WINDOWS:
+        raise OSError("choosing a folder only works on Windows")
+    result = {}
+
+    def run():      # (a thread of its own: the window needs one set up for it)
+        try:
+            result["path"] = _folder_dialog(start, title)
+        except Exception as e:
+            result["error"] = e
+    t = threading.Thread(target=run, name="pick-folder")
+    t.start()
+    t.join()
+    if "error" in result:
+        raise OSError(f"could not open the folder window: {result['error']}")
+    return result.get("path")
+
+
+def _folder_dialog(start: str, title: str):
+    import ctypes
+    from ctypes import POINTER, byref, c_void_p, wintypes
+    from .procaudio import GUID, _call, _check, _guid, _release
+    ole32, shell32, user32 = ctypes.WinDLL("ole32"), ctypes.WinDLL("shell32"), ctypes.WinDLL("user32")
+    ole32.CoCreateInstance.argtypes = [POINTER(GUID), c_void_p, wintypes.DWORD, POINTER(GUID), POINTER(c_void_p)]
+    ole32.CoTaskMemFree.argtypes = [c_void_p]
+    shell32.SHCreateItemFromParsingName.argtypes = [wintypes.LPCWSTR, c_void_p, POINTER(GUID), POINTER(c_void_p)]
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    item_id = _guid("43826d1e-e718-42ee-bc55-a1e261c37bfe")        # IShellItem
+    ole32.CoInitializeEx(None, 2)      # apartment-threaded
+    dialog, first, chosen = c_void_p(), c_void_p(), c_void_p()
+    try:
+        _check(ole32.CoCreateInstance(byref(_guid("dc1c5a9c-e88a-4dde-a5a1-60f82a20aef7")), None, 1,   # FileOpenDialog
+                                      byref(_guid("d57c7288-d4ad-4768-be02-9d969532d960")), byref(dialog)), "folder window")
+        options = wintypes.DWORD()
+        _check(_call(dialog, 10, (POINTER(wintypes.DWORD), byref(options))), "folder window")
+        _check(_call(dialog, 9, (wintypes.DWORD, options.value | 0x20 | 0x40)), "folder window")   # folders, on a drive
+        _call(dialog, 17, (wintypes.LPCWSTR, title))
+        # open where the folder is now; if it does not exist, as near to it as there is
+        here = Path(start) if start else None
+        while here and not here.is_dir():
+            here = here.parent if here.parent != here else None
+        if here and shell32.SHCreateItemFromParsingName(str(here), None, byref(item_id), byref(first)) >= 0:
+            _call(dialog, 12, (c_void_p, first))
+        # belongs to lolrec's window (or the browser tab showing it), so it opens on top of it
+        owner = user32.GetForegroundWindow()
+        text = ctypes.create_unicode_buffer(256)
+        user32.GetWindowTextW(owner, text, 256)
+        if not text.value.startswith(PAGE_TITLE):
+            owner = None
+        hr = _call(dialog, 3, (wintypes.HWND, owner))
+        if hr & 0xFFFFFFFF == 0x800704C7:      # closed or Cancel
+            return None
+        _check(hr, "folder window")
+        _check(_call(dialog, 20, (POINTER(c_void_p), byref(chosen))), "folder window")
+        name = c_void_p()
+        _check(_call(chosen, 5, (wintypes.DWORD, 0x80058000), (POINTER(c_void_p), byref(name))), "folder window")
+        path = ctypes.wstring_at(name)
+        ole32.CoTaskMemFree(name)
+        return path
+    finally:
+        for obj in (chosen, first, dialog):
+            _release(obj)
+        ole32.CoUninitialize()
 
 
 # ------------------------------------------------------------------ the viewer: lolrec's own window

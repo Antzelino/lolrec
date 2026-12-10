@@ -3,7 +3,7 @@
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import PROJ, SHOTS, BASE, ffmpeg
+from common import PROJ, SHOTS, BASE, DESKTOP_LOG, ffmpeg
 FFMPEG = ffmpeg()
 import requests
 import json, re, shutil, subprocess
@@ -74,7 +74,17 @@ with sync_playwright() as p:
     # clips tab
     pg.click("#tabs [data-tab=clips]"); pg.wait_for_selector("#clist .clipitem")
     ok(len(pg.query_selector_all("#clist .clipitem")) == 2, "Clips tab lists both clips")
+    # opening a clip: the game video stops behind it, and the clip has the same volume and mute (both ways)
+    pg.evaluate("(() => { const v = document.getElementById('video'); v.volume = 0.3; v.muted = true; return v.play(); })()")
+    pg.wait_for_function("!document.getElementById('video').paused")
     pg.click("#clist .clipitem >> nth=0"); pg.wait_for_selector("#dlgClip[open]"); pg.wait_for_timeout(500)
+    state = "(() => { const a = document.getElementById('video'), b = document.getElementById('dcVideo'); return [a.paused, b.volume, b.muted, a.volume, a.muted]; })()"
+    s = pg.evaluate(state)
+    ok(s[0], "the game video is paused while a clip is open")
+    ok(abs(s[1] - 0.3) < 0.01 and s[2] is True, f"the clip uses your volume and mute: volume {s[1]}, muted {s[2]}")
+    pg.evaluate("(() => { const v = document.getElementById('dcVideo'); v.muted = false; v.volume = 0.6; })()")
+    pg.wait_for_function("Math.abs(document.getElementById('video').volume - 0.6) < 0.01 && !document.getElementById('video').muted")
+    ok(json.loads(pg.evaluate("localStorage.getItem('lolrec.prefs')"))["volume"] == 0.6, "a volume set on the clip holds for the game video, and is remembered")
     ok(V("0") is None or pg.evaluate("document.getElementById('dcVideo').readyState") >= 1, "clip plays in the dialog")
 
     # ---------- renaming a clip in the dialog
@@ -110,7 +120,15 @@ with sync_playwright() as p:
     ok("old style" in names and not (cdir / "old style.json").exists() and not (cdir / "old style.jpg").exists()
        and (PROJ / "library/clips/old style.jpg").exists() and (cdir / "old style.mp4").exists(), "an older clip's data moves to the data folder")
     requests.delete(BASE + "/api/clips/old style", headers={"X-LolRec": "1", "Origin": BASE})
-    ok(not (cdir / "old style.mp4").exists() and not (PROJ / "library/clips/old style.json").exists(), "deleting removes video, data and thumbnail")
+    binned = DESKTOP_LOG.with_suffix(".bin") / "old style.mp4"
+    names = [c["name"] for c in requests.get(BASE + "/api/clips").json()]
+    ok(not (cdir / "old style.mp4").exists() and binned.exists() and "old style" not in names, "deleting a clip moves its video to the Recycle Bin")
+    (cdir / "old style.mp4").write_bytes(b"a new file under the old name")
+    ok("old style" not in [c["name"] for c in requests.get(BASE + "/api/clips").json()], "a different file of the same name is not the deleted clip")
+    (cdir / "old style.mp4").unlink(); binned.rename(cdir / "old style.mp4")       # "Restore"
+    back = [c for c in requests.get(BASE + "/api/clips").json() if c["name"] == "old style"]
+    ok(bool(back) and back[0]["champion"] == "Zed" and back[0]["hasThumb"], "a restored clip comes back with its data and picture")
+    requests.delete(BASE + "/api/clips/old style", headers={"X-LolRec": "1", "Origin": BASE})
     ok(pg.get_attribute("#dcVideo", "disablepictureinpicture") is not None, "no Picture-in-picture / Enhance buttons over a playing clip")
     pg.click("#dcDelete"); pg.click("#askOk"); pg.wait_for_timeout(700)
     ok(len(pg.query_selector_all("#clist .clipitem")) == 1, "deleting a clip removes it")

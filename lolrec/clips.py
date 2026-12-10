@@ -15,12 +15,17 @@ from pathlib import Path
 from .ffmpegutil import find_ffmpeg, probe, run_ffmpeg
 from .storage import CLIPS_DB, VideoFolder, find_game, library_path, plain_name
 from .util import log, read_json, test_desktop, write_json_atomic
+from .winsys import recycle
 
 JOBS: dict = {}
 _LOCK = threading.Lock()
 _ONE_AT_A_TIME = threading.Semaphore(1)
 MAX_CLIP_SECONDS = 900
 AUDIO_KBPS = 128
+# "Balanced" and "Best" are quality settings (CRF; lower = better), each with a ceiling relative to the recording's own
+# data rate in that stretch: a clip cannot look better than the recording, so more bits only make a bigger file. Best may
+# use a quarter more (a second encoding needs some room to keep what the first one kept).
+QUALITIES = {"balanced": (23, 1.0), "best": (18, 1.25)}
 
 
 class ClipError(Exception):
@@ -60,13 +65,14 @@ def _locate(cid: str, videos: VideoFolder):
     """(record, video file) of a clip that is in the folder, else None. The name shown is the file's name."""
     try:
         meta = read_json(_record(cid))
-        mp4 = videos.find(meta.get("file"), meta.get("bytes"))
+        mp4 = videos.find(meta.get("file"), meta.get("bytes"), exact=meta.get("deleted"))
     except Exception:
         return None
     if mp4 is None:
         return None
     meta["id"] = cid
-    if mp4.name != meta.get("file"):      # renamed outside lolrec: follow it
+    restored = meta.pop("deleted", False)
+    if mp4.name != meta.get("file") or restored:      # renamed outside lolrec / back from the Recycle Bin
         meta.update(file=mp4.name, name=mp4.stem)
         try:
             _save(meta)
@@ -128,17 +134,46 @@ def _video_filters(src_h, src_fps, kbps):
     return vf, fps
 
 
+def _source_kbps(src, out, ss, dur):
+    """The recording's own picture data rate (kbit/s) in the stretch the clip is cut from, or None. Found by copying the
+    stretch as it is (instant; Matroska keeps the lead-in from the key frame before it, so size and length belong
+    together)."""
+    tmp = Path(str(out) + ".src")
+    try:
+        run_ffmpeg(["-y", "-ss", f"{ss:.4f}", "-i", str(src), "-t", f"{dur:.4f}", "-map", "0:v:0", "-c", "copy",
+                    "-f", "matroska", str(tmp)])
+        seconds = probe(tmp).get("duration")
+        return tmp.stat().st_size * 8 / 1000 / seconds if seconds else None
+    except (OSError, RuntimeError):
+        return None
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def _encode(src, out, ss, dur, quality, info, progress):
     common_in = ["-ss", f"{ss:.4f}", "-i", str(src), "-t", f"{dur:.4f}",
                  "-map", "0:v:0", "-map", "0:a:0?"]
-    tail = ["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", f"{AUDIO_KBPS}k", "-movflags", "+faststart",
+    tail = ["-y", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", f"{AUDIO_KBPS}k", "-movflags", "+faststart",
             "-f", "mp4", str(out)]
-    if not quality.startswith("size:"):
-        crf = {"best": 17, "balanced": 23}.get(quality)
-        if crf is None:
-            raise ClipError(f"unknown quality {quality!r}")
-        run_ffmpeg([*common_in, "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), *tail],
+    source = _source_kbps(src, out, ss, dur)
+
+    def ceiling(factor):
+        return int(max(source, 500) * factor) if source else None
+
+    def by_quality(name):
+        crf, factor = QUALITIES[name]
+        top = ceiling(factor)
+        cap = ["-maxrate", f"{top}k", "-bufsize", f"{top}k"] if top else []
+        run_ffmpeg([*common_in, "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), *cap, *tail],
                    total_seconds=dur, on_progress=progress)
+
+    if not quality.startswith("size:"):
+        if quality not in QUALITIES:
+            raise ClipError(f"unknown quality {quality!r}")
+        by_quality(quality)
         return None
 
     try:
@@ -149,12 +184,20 @@ def _encode(src, out, ss, dur, quality, info, progress):
         raise ClipError("size target is too small")
     target = mb * 1024 * 1024
     factor = 0.93  # container overhead + rate-control slack
+    # "Fit under" is a limit, not a goal: if there is room for the Best clip, that is the clip. Squeeze only if not.
+    room = target * 8 / 1000 / max(dur, 0.1) * factor - AUDIO_KBPS
+    if source and room >= ceiling(QUALITIES["best"][1]):
+        by_quality("best")
+        if out.stat().st_size <= target:
+            return False
     log_base = Path(str(out) + ".pass")
     for attempt in range(2):
         total_kbps = target * 8 / 1000 / max(dur, 0.1) * factor
         v_kbps = int(total_kbps - AUDIO_KBPS)
         if v_kbps < 100:
             raise ClipError(f"{mb:g} MB is too small for a {dur:.0f} s clip - pick a bigger size or a shorter clip")
+        if source:
+            v_kbps = min(v_kbps, ceiling(QUALITIES["best"][1]))
         vf, _ = _video_filters(info.get("height"), info.get("fps"), v_kbps)
         vf_args = ["-vf", ",".join(vf)] if vf else []
         enc = ["-c:v", "libx264", "-preset", "veryfast", "-b:v", f"{v_kbps}k", "-maxrate", f"{int(v_kbps * 1.4)}k",
@@ -319,16 +362,22 @@ def rename_clip(cfg, cid: str, name: str) -> dict:
 
 
 def delete_clip(cfg, cid: str) -> bool:
+    """The video goes to the Recycle Bin. Raises OSError if it cannot be moved there (e.g. it is open somewhere)."""
     files = clip_files(cfg, cid)
     if not files:
         return False
-    for p in files:
-        for _ in range(5):
-            try:
-                p.unlink(missing_ok=True)
-                break
-            except OSError:
-                time.sleep(0.3)
+    mp4 = files[0]
+    meta = read_json(_record(cid))
+    meta.update(id=cid, file=mp4.name, bytes=mp4.stat().st_size, deleted=True)
+    for attempt in range(5):
+        try:
+            recycle(mp4)
+            break
+        except OSError:
+            if attempt == 4:
+                raise
+            time.sleep(0.3)
+    _save(meta)
     return True
 
 
