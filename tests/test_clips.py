@@ -111,6 +111,7 @@ with sync_playwright() as p:
        and (PROJ / "library/clips/old style.jpg").exists() and (cdir / "old style.mp4").exists(), "an older clip's data moves to the data folder")
     requests.delete(BASE + "/api/clips/old style", headers={"X-LolRec": "1", "Origin": BASE})
     ok(not (cdir / "old style.mp4").exists() and not (PROJ / "library/clips/old style.json").exists(), "deleting removes video, data and thumbnail")
+    ok(pg.get_attribute("#dcVideo", "disablepictureinpicture") is not None, "no Picture-in-picture / Enhance buttons over a playing clip")
     pg.click("#dcDelete"); pg.click("#askOk"); pg.wait_for_timeout(700)
     ok(len(pg.query_selector_all("#clist .clipitem")) == 1, "deleting a clip removes it")
     got = pg.evaluate("""(() => { const it = document.querySelector('#clist .clipitem'); const dt = new DataTransfer();
