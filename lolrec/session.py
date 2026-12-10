@@ -22,12 +22,9 @@ def _safe(s) -> str:
     return "".join(c for c in (s or "") if c.isalnum() or c in "-_") or "game"
 
 
-SCOREBOARD_EVERY = 3.0    # how often the scoreboard is read during a game
-
-
 def count_scores(players: list, events: list) -> None:
-    """Make sure nobody's kills / deaths / assists are below what the kill events say. The scoreboard can be a few seconds
-    old when a game closes (clicking Continue early closes it right after the last hit); the events are complete."""
+    """Make sure nobody's kills / deaths / assists are below what the kill events say. The scoreboard is not read again
+    if a game closes before "GameEnd" is seen (clicking Continue early); the events are complete."""
     kills = champion_kills({"players": players, "events": events})
     for i, p in enumerate(players):
         s = p["scores"] = dict(p.get("scores") or {})
@@ -150,7 +147,6 @@ class Session:
         proc_gone = 0
         proc_seen = False   # only trust "the process is gone" if we have actually seen that process during this game
         last_proc = 0.0
-        last_board = last_ok
         closing_in = False   # an inhibitor has fallen: the game can end any moment
         while True:
             if self.stop is not None and self.stop.is_set():
@@ -179,9 +175,6 @@ class Session:
                         self.result = e.get("Result")
                         self._snapshot()  # final scoreboard, while the game is still up
                         log(f"Game ended ({self.result}). Recording until you leave the end screen...")
-                if ended_at is None and time.monotonic() - last_board >= SCOREBOARD_EVERY:
-                    last_board = time.monotonic()
-                    self._snapshot()
             except Exception:
                 if ended_at is not None:
                     misses += 1
