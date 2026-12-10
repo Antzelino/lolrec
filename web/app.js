@@ -210,9 +210,18 @@ async function loadStatus() {
 
 function unloadVideo() { video.pause(); video.removeAttribute("src"); video.load(); }
 
+// Ask before deleting, in the app's own style. Resolves true only for the Delete button (Esc, Cancel, outside = no).
+function ask(title, text) {
+  const dlg = $("#dlgAsk");
+  if (dlg.open) return Promise.resolve(false);
+  $("#askTitle").textContent = title; $("#askText").textContent = text;
+  dlg.returnValue = ""; dlg.showModal();
+  return new Promise(done => dlg.addEventListener("close", () => done(dlg.returnValue === "ok"), {once: true}));
+}
+
 async function deleteGame(id) {
   const g = S.games.find(x => x.id === id); if (!g) return;
-  if (!confirm(`Delete this ${g.champion || ""} game (${fmtBytes(g.sizeBytes)}) and its video?\n\nClips you made from it are kept.`)) return;
+  if (!await ask("Delete game?", `This ${g.champion || ""} game (${fmtBytes(g.sizeBytes)}) and its video will be deleted. Clips you made from it are kept.`)) return;
   const wasCurrent = S.cur && S.cur.id === id;
   if (wasCurrent) { unloadVideo(); await sleep(300); }  // Windows will not delete a file that is still open
   try { await api(`/api/games/${enc(id)}`, {method: "DELETE"}); }
@@ -858,7 +867,8 @@ async function loadClips() {
   refitSide();
 }
 async function deleteClip(id) {
-  if (!confirm("Delete this clip file?")) return;
+  const clip = clipsCache.find(c => c.id === id);
+  if (!await ask("Delete clip?", `${clip ? `"${clip.name}"` : "This clip"} will be deleted.`)) return;
   if (openClipId === id && $("#dlgClip").open) { const v = $("#dcVideo"); v.pause(); v.removeAttribute("src"); v.load(); await sleep(250); }
   try { await api(`/api/clips/${enc(id)}`, {method: "DELETE"}); if ($("#dlgClip").open) $("#dlgClip").close(); toast("Clip deleted"); loadClips(); }
   catch (e) { toast(e.message, true); }
@@ -977,7 +987,7 @@ async function showCleanupPlan() {
     box.hidden = false;
     box.innerHTML = `With the saved limit, <b>${p.games.length}</b> old game${p.games.length === 1 ? "" : "s"} (${fmtBytes(p.bytes)}) would be deleted. This happens automatically after your next recorded game. <button class="btn sm" id="stCleanNow">Clean up now</button>`;
     $("#stCleanNow").onclick = async () => {
-      if (!confirm(`Delete ${p.games.length} old game(s), ${fmtBytes(p.bytes)}? Your clips are not touched.`)) return;
+      if (!await ask("Delete old games?", `${p.games.length} old game(s), ${fmtBytes(p.bytes)}, will be deleted. Your clips are not touched.`)) return;
       if (S.cur && p.games.some(g => g.id === S.cur.id)) { unloadVideo(); await sleep(300); }
       const r = await api("/api/cleanup", {method: "POST"});
       toast(`Deleted ${r.deleted} game(s), freed ${fmtBytes(r.freedBytes)}`);
@@ -997,7 +1007,7 @@ function closeOnBackdrop(dlg) {
   dlg.addEventListener("mousedown", e => { downOutside = e.target === dlg && outside(e); });
   dlg.addEventListener("mouseup", e => { if (downOutside && e.target === dlg && outside(e)) dlg.close(); downOutside = false; });
 }
-closeOnBackdrop($("#dlgSettings")); closeOnBackdrop($("#dlgClip"));
+closeOnBackdrop($("#dlgSettings")); closeOnBackdrop($("#dlgClip")); closeOnBackdrop($("#dlgAsk"));
 
 $("#stSave").onclick = async () => {
   const f = stRead(), body = {

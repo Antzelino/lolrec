@@ -23,7 +23,7 @@ with sync_playwright() as p:
             errors.append(f"HTTP {r.status} {r.url}")
     pg.on("response", on_resp)
     pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
-    pg.on("dialog", lambda d: d.accept())
+    pg.on("dialog", lambda d: errors.append(f"browser pop-up: {d.message}"))
     pg.goto(BASE + "/")
     pg.wait_for_selector("#glist .item[data-id]")
     pg.wait_for_function("document.getElementById('video').readyState >= 1 && document.querySelectorAll('#lanes .mk').length > 0")
@@ -111,7 +111,7 @@ with sync_playwright() as p:
        and (PROJ / "library/clips/old style.jpg").exists() and (cdir / "old style.mp4").exists(), "an older clip's data moves to the data folder")
     requests.delete(BASE + "/api/clips/old style", headers={"X-LolRec": "1", "Origin": BASE})
     ok(not (cdir / "old style.mp4").exists() and not (PROJ / "library/clips/old style.json").exists(), "deleting removes video, data and thumbnail")
-    pg.click("#dcDelete"); pg.wait_for_timeout(700)
+    pg.click("#dcDelete"); pg.click("#askOk"); pg.wait_for_timeout(700)
     ok(len(pg.query_selector_all("#clist .clipitem")) == 1, "deleting a clip removes it")
     got = pg.evaluate("""(() => { const it = document.querySelector('#clist .clipitem'); const dt = new DataTransfer();
         it.dispatchEvent(new DragEvent('dragstart', {bubbles: true, dataTransfer: dt})); return [it.draggable, dt.getData('DownloadURL')]; })()""")

@@ -23,7 +23,7 @@ with sync_playwright() as p:
             errors.append(f"HTTP {r.status} {r.url}")
     pg.on("response", on_resp)
     pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
-    pg.on("dialog", lambda d: d.accept())
+    pg.on("dialog", lambda d: errors.append(f"browser pop-up: {d.message}"))
     pg.goto(BASE + "/")
     pg.wait_for_selector("#glist .item[data-id]")
     pg.wait_for_function("document.getElementById('video').readyState >= 1 && document.querySelectorAll('#lanes .mk').length > 0")
@@ -87,12 +87,17 @@ with sync_playwright() as p:
 
     # delete from the list, then the open one
     pg.hover("#glist .item.game >> nth=1"); gid = pg.get_attribute("#glist .item.game >> nth=1", "data-id")
-    pg.click("#glist .item.game >> nth=1 >> [data-act=del]"); pg.wait_for_timeout(1200)
-    ok(len(pg.query_selector_all("#glist .item[data-id]")) == 2 and not (PROJ / "games" / gid).exists(), "Delete (with confirmation) removes the game and its folder")
+    pg.click("#glist .item.game >> nth=1 >> [data-act=del]"); pg.wait_for_selector("#dlgAsk[open]")
+    pg.screenshot(path=str(SHOTS / "ui2_ask.png"))
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
+    ok(not pg.is_visible("#dlgAsk") and (PROJ / "games" / f"{gid}.mp4").exists(), "Delete asks first, in the app's own box; Esc keeps the game")
+    pg.hover("#glist .item.game >> nth=1"); pg.click("#glist .item.game >> nth=1 >> [data-act=del]")
+    pg.click("#askOk"); pg.wait_for_timeout(1200)
+    ok(len(pg.query_selector_all("#glist .item[data-id]")) == 2 and not (PROJ / "games" / f"{gid}.mp4").exists(), "Delete (with confirmation) removes the game and its folder")
     ok("game" in pg.inner_text("#storageText") and "free" in pg.inner_text("#storageText") and pg.is_hidden("#storageMeter"), f"storage line without a limit: {pg.inner_text('#storageText')!r}")
     cur = pg.evaluate("document.querySelector('#glist .item.sel')?.dataset.id")
-    pg.click("#btnDelete"); pg.wait_for_timeout(1500)
-    ok(cur is None or not (PROJ / "games" / cur).exists(), f"deleting the currently open game works: {cur}")
+    pg.click("#btnDelete"); pg.click("#askOk"); pg.wait_for_timeout(1500)
+    ok(cur is None or not (PROJ / "games" / f"{cur}.mp4").exists(), f"deleting the currently open game works: {cur}")
 
     # ---------- settings
     pg.click("#btnSettings"); pg.wait_for_selector("#dlgSettings[open]"); pg.wait_for_timeout(300)

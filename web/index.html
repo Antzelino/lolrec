@@ -189,6 +189,18 @@
   </div>
 </dialog>
 
+<!-- "are you sure?" (instead of the browser's own pop-up) -->
+<dialog id="dlgAsk" aria-labelledby="askTitle" aria-describedby="askText">
+  <form method="dialog">
+    <div class="dlg-head"><b id="askTitle"></b></div>
+    <div id="askText"></div>
+    <div class="dlg-foot"><span class="grow"></span>
+      <button class="btn" value="" autofocus>Cancel</button>
+      <button class="btn danger" id="askOk" value="ok">Delete</button>
+    </div>
+  </form>
+</dialog>
+
 <div id="toast" hidden></div>
 <script src="/static/app.js"></script>
 </body>

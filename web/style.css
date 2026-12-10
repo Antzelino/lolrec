@@ -149,6 +149,8 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .dlg-head, .dlg-foot { display: flex; gap: 8px; align-items: center; padding: 10px 14px; }
 .dlg-head { border-bottom: 1px solid var(--line); }
 .dlg-foot { border-top: 1px solid var(--line); }
+#dlgAsk { width: min(420px, 94vw); }
+#askText { padding: 14px; }
 #dlgClip video { width: 100%; max-height: 62vh; background: #000; display: block; }
 #dlgClip .dlg-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #dcForm { display: flex; flex: 8; gap: 8px; align-items: center; }

@@ -19,7 +19,7 @@ with sync_playwright() as p:
     row.click(position={"x":150,"y":20}); pg.wait_for_selector("#dlgClip[open]")
     ok(pg.query_selector("#dcDownload") is None and pg.query_selector("#dcDrag") is None and "Download" not in pg.inner_text("#dlgClip"), "no Download / Drag file in the clip window")
     pg.click("#dcClose"); row.hover()
-    pg.once("dialog", lambda d: d.accept()); pg.click("#clist .clipitem .acts [data-act=del]"); pg.wait_for_timeout(800)
+    pg.click("#clist .clipitem .acts [data-act=del]"); pg.click("#askOk"); pg.wait_for_timeout(800)
     ok(pg.locator("#clist .clipitem").count()==0 and requests.get(B+"/api/clips").json()==[], "Delete on the row removes the clip and its file")
     b.close()
 print(sum(res),"passed",res.count(False),"failed")
