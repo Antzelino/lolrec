@@ -696,8 +696,8 @@ document.addEventListener("contextmenu", e => e.preventDefault());
 // clips are meant to be dragged out (onto Discord, a folder); nothing else is
 document.addEventListener("dragstart", e => { const el = e.target.closest ? e.target : e.target.parentElement; if (!el.closest(".clipitem[draggable=true]")) e.preventDefault(); });
 for (const type of ["dragover", "drop"]) document.addEventListener(type, e => e.preventDefault());   // a dropped file would replace the app
-// mouse "back" / "forward" side buttons
-for (const type of ["mousedown", "mouseup"]) document.addEventListener(type, e => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
+// the wheel button (the browser's drifting "autoscroll") and the mouse "back" / "forward" side buttons
+for (const type of ["mousedown", "mouseup"]) document.addEventListener(type, e => { if (e.button === 1 || e.button === 3 || e.button === 4) e.preventDefault(); });
 const CTRL_KEEP = new Set(["c", "x", "v", "a", "z", "y", "+", "-", "=", "0", "insert", "backspace", "delete", "arrowleft", "arrowright", "arrowup", "arrowdown", "home", "end"]);
 function browserShortcut(e) {
   const k = (e.key || "").toLowerCase();

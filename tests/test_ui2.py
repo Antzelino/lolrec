@@ -162,6 +162,8 @@ with sync_playwright() as p:
     ok(blocked == [True] * 9 + [False] * 8, f"browser shortcuts are off; copy, paste, zoom and F5 still work: {blocked}")
     stopped = lambda sel, type: pg.evaluate("([s, t]) => !document.querySelector(s).dispatchEvent(new Event(t, {bubbles: true, cancelable: true}))", [sel, type])
     ok(all(stopped(s, "contextmenu") for s in ("body", "#glist .item", "#stLib", "#video")), "no browser right-click menu anywhere")
+    ok(pg.evaluate("!document.querySelector('#glist').dispatchEvent(new MouseEvent('mousedown', {button: 1, bubbles: true, cancelable: true}))"),
+       "pressing the wheel button does not start the browser's autoscroll")
     ok(stopped("#glist .item .ic", "dragstart") and stopped("body", "drop"), "pictures cannot be dragged around and dropped files do nothing")
     pg.dblclick("#clock", position={"x": 12, "y": 8})
     ok(pg.evaluate("String(getSelection()).trim().length > 0"), "text can still be selected: " + repr(pg.evaluate("String(getSelection())")))
