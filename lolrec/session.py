@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import proc, status
-from .analyzers import ANALYSIS_VERSION, run_all
+from .analyzers import ANALYSIS_VERSION, champion_kills, run_all
 from .capture import Capture
 from .ffmpegutil import probe
 from .names import game_mode_name
@@ -20,6 +20,21 @@ from .util import log, norm, write_json_atomic
 
 def _safe(s) -> str:
     return "".join(c for c in (s or "") if c.isalnum() or c in "-_") or "game"
+
+
+SCOREBOARD_EVERY = 3.0    # how often the scoreboard is read during a game
+
+
+def count_scores(players: list, events: list) -> None:
+    """Make sure nobody's kills / deaths / assists are below what the kill events say. The scoreboard can be a few seconds
+    old when a game closes (clicking Continue early closes it right after the last hit); the events are complete."""
+    kills = champion_kills({"players": players, "events": events})
+    for i, p in enumerate(players):
+        s = p["scores"] = dict(p.get("scores") or {})
+        for key, n in (("kills", sum(k["killer"] == i for k in kills)),
+                       ("deaths", sum(k["victim"] == i for k in kills)),
+                       ("assists", sum(i in k["assisters"] for k in kills))):
+            s[key] = max(n, s.get(key) or 0)
 
 
 class Session:
@@ -73,6 +88,8 @@ class Session:
         mine |= {norm(n) for n in self.cfg.get("my_names", [])}
         mine.discard("")
         idx = next((i for i, p in enumerate(players) if mine & set(p["aliases"])), None)
+        if not players:      # a game that is closing can answer with an empty list
+            return False
         self.players = players
         self.me = {"index": idx, "aliases": sorted(mine)}
         return True
@@ -133,6 +150,8 @@ class Session:
         proc_gone = 0
         proc_seen = False   # only trust "the process is gone" if we have actually seen that process during this game
         last_proc = 0.0
+        last_board = last_ok
+        closing_in = False   # an inhibitor has fallen: the game can end any moment
         while True:
             if self.stop is not None and self.stop.is_set():
                 log("lolrec is closing - saving the game as far as it was recorded.")
@@ -153,11 +172,16 @@ class Session:
                         continue
                     self.seen.add(eid)
                     self.events.append(e)
+                    if e.get("EventName") == "InhibKilled":
+                        closing_in = True
                     if e.get("EventName") == "GameEnd" and ended_at is None:
                         ended_at = time.monotonic()
                         self.result = e.get("Result")
                         self._snapshot()  # final scoreboard, while the game is still up
                         log(f"Game ended ({self.result}). Recording until you leave the end screen...")
+                if ended_at is None and time.monotonic() - last_board >= SCOREBOARD_EVERY:
+                    last_board = time.monotonic()
+                    self._snapshot()
             except Exception:
                 if ended_at is not None:
                     misses += 1
@@ -189,7 +213,8 @@ class Session:
             if now - last_save >= 30:
                 self._save("recording")
                 last_save = now
-            wait = 0.25 if ended_at is not None else interval   # react quickly once the end screen is up
+            # react quickly once the end screen is up, and near the end: "GameEnd" may only be there for a second
+            wait = 0.25 if ended_at is not None or closing_in else interval
             pause = max(0.0, wait - (time.monotonic() - t0))
             if self.stop is not None:
                 self.stop.wait(pause)
@@ -229,6 +254,7 @@ class Session:
                     why += " The raw recording is in the game's folder."
                 status.warn(f"No video for the last game: {why}")
         self.game["video"] = video
+        count_scores(self.players, self.events)
         self.game["markers"] = run_all({**self.game, "players": self.players, "me": self.me,
                                         "events": self.events}, cfg)
         self.game["analysisVersion"] = ANALYSIS_VERSION

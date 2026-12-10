@@ -38,7 +38,7 @@ with sync_playwright() as p:
     ok(pg.inner_text("#tabs button >> nth=0") == "History", "the first tab is called History")
     row = pg.locator("#glist .item.game >> nth=0")
     txt = row.inner_text()
-    ok("Kai'Sa" in txt and "Win" in txt and "5/1/1" in txt, f"row shows champion, result and score: {txt!r}")
+    ok("Kai'Sa" in txt and "Win" in txt and "5/2/1" in txt, f"row shows champion, result and score: {txt!r}")
     ok(pg.evaluate("(() => { const r = document.querySelector('#glist .item.game'); const k = getComputedStyle(r.querySelector('.kda')).fontSize, s = getComputedStyle(r.querySelector('.r2 .sub')).fontSize; return parseFloat(k) > parseFloat(s); })()"), "score is larger than the secondary info")
     best = json.loads(next((PROJ / "games").glob("*KaiSa/game.json")).read_text())
     lbl = [m["label"] for m in best["markers"] if m["type"] == "multikill"][0].split(": ")[-1]

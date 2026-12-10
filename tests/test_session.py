@@ -15,12 +15,12 @@ from common import PROJ, fake_recording, fresh_project
 fresh_project()
 
 T0 = time.time() + 0.0  # game time 0 == server start
-API_DOWN_AT = 17.0       # GameEnd is at 14 s; 'Continue' is clicked at 17 s and the game closes
+API_DOWN_AT = 14.8       # GameEnd is at 14 s; 'Continue' is clicked at once, so the game closes within a second
 
 def names(n, champ, team):
     return {"riotIdGameName": n, "summonerName": f"{n}#EUW", "riotId": f"{n}#EUW", "championName": champ,
             "team": team, "isBot": False, "level": 18, "position": "NONE",
-            "scores": {"kills": 5, "deaths": 1, "assists": 1, "creepScore": 0, "wardScore": 0},
+            "scores": {"kills": 0, "deaths": 0, "assists": 0, "creepScore": 0, "wardScore": 0},   # a scoreboard that lags behind
             "items": [{"displayName": "Infinity Edge"}], "summonerSpells": {"summonerSpellOne": {"displayName": "Flash"}, "summonerSpellTwo": {"displayName": "Heal"}}}
 
 PLAYERS = [names("Tester", "Kai'Sa", "ORDER"), names("Ally1", "Ornn", "ORDER"), names("Ally2", "Lulu", "ORDER")] + \
@@ -42,7 +42,8 @@ EVENTS = [
     ev(9, 10.0, "ChampionKill", KillerName="En1", VictimName="Ally1", Assisters=[]),
     ev(10, 11.0, "ChampionKill", KillerName="En1", VictimName="Ally2", Assisters=[]),
     ev(11, 12.0, "ChampionKill", KillerName="Turret_T200_L1_A", VictimName="Ally2", Assisters=[]),
-    ev(12, 14.0, "GameEnd", Result="Win"),
+    ev(12, 12.5, "InhibKilled", KillerName="Tester", InhibKilled="Barracks_T2_C1"),
+    ev(13, 14.0, "GameEnd", Result="Win"),
 ]
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -102,4 +103,7 @@ assert abs(g["video"]["offset"] - (-(wall_start - T0))) < 0.5, (g["video"]["offs
 # (the game clock starts with this script; the recorder starts a little later, seconds later when the PC is busy)
 assert g["video"]["file"] == "video.mp4" and g["video"]["duration"] > API_DOWN_AT - 9, g["video"]
 assert not (PROJ / "games" / ".recording" / "t1").exists(), "the recorder's working folder is cleaned up"
+assert g["result"] == "Win", g["result"]
+mine = g["players"][g["me"]["index"]]["scores"]
+assert (mine["kills"], mine["deaths"], mine["assists"]) == (5, 1, 1), mine
 print("SESSION TEST OK")
