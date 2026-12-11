@@ -3,6 +3,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const enc = encodeURIComponent;
+const label = s => `<span class="t">${s}</span>`;   // every button's text (see .btn in style.css)
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -20,7 +21,7 @@ function toast(msg, bad = false, actions = []) {
   const t = $("#toast"); t.className = bad ? "bad" : ""; t.textContent = "";
   const m = document.createElement("span"); m.className = "grow"; m.textContent = msg; t.append(m);
   for (const a of actions) {
-    const b = document.createElement("button"); b.className = "btn sm"; b.textContent = a.label;
+    const b = document.createElement("button"); b.className = "btn sm"; b.innerHTML = label(esc(a.label));
     b.onclick = () => { a.fn(); }; t.append(b);
   }
   t.hidden = false; clearTimeout(toastTimer);
@@ -160,7 +161,7 @@ async function loadGames() {
       ${icon(g.champion || "", "champion", 44)}
       <div class="body">
         <div class="r1"><span class="champ">${esc(g.champion || "Unknown")}</span><span class="res ${cls}">${esc(status)}</span>${badge}<span class="kda">${esc(g.kda || "")}</span></div>
-        <div class="r2"><span class="sub">${second}</span><span class="acts"><button class="btn sm danger" data-act="del">Delete</button></span></div>
+        <div class="r2"><span class="sub">${second}</span><span class="acts"><button class="btn sm danger" data-act="del">${label("Delete")}</button></span></div>
       </div></div>`;
   }).join("") || '<div class="item sub">No games recorded yet.</div>';
   if (typeof refitSide === "function") refitSide();
@@ -297,11 +298,11 @@ function renderFilters() {
   const order = Object.keys(TYPE_META);   // multikills, kills, deaths, assists - the same order as K / D / A
   const rank = t => { const i = order.indexOf(t); return i < 0 ? 99 : i; };
   const mine = Object.keys(counts).filter(t => meta(t).group !== "others").sort((a, b) => rank(a) - rank(b));
-  $("#chips").innerHTML = mine.map(t => `<button class="tog${prefs.hidden.includes(t) ? "" : " on"}" data-t="${esc(t)}" style="--c:${meta(t).color}">${esc(meta(t).label)} <small>${counts[t]}</small></button>`).join("")
+  $("#chips").innerHTML = mine.map(t => `<button class="tog${prefs.hidden.includes(t) ? "" : " on"}" data-t="${esc(t)}" style="--c:${meta(t).color}">${label(`${esc(meta(t).label)} <small>${counts[t]}</small>`)}</button>`).join("")
     || '<span class="sub">no markers in this game</span>';
   const others = Object.keys(counts).filter(t => meta(t).group === "others").reduce((n, t) => n + counts[t], 0);
   const tg = $("#tgOthers");
-  tg.innerHTML = `Others' events <small>${others}</small>`; tg.classList.toggle("on", prefs.showOthers); tg.disabled = !others;
+  tg.innerHTML = label(`Others' events <small>${others}</small>`); tg.classList.toggle("on", prefs.showOthers); tg.disabled = !others;
 }
 function applyFilters() { S.shown = S.cur.markers.filter(isVisible); renderFilters(); renderTimeline(); renderList(); }
 function renderAll() { if (!S.cur) return; applyFilters(); renderClipPanel(); }
@@ -313,7 +314,7 @@ function renderList() {
     ${markerIcons(m, 22) || '<span class="icons"></span>'}
     <span>${esc(m.label)}</span>
     ${m.tier ? `<span class="tier">${m.tier}</span>` : '<span class="grow"></span>'}
-    ${S.cur.video ? '<button class="btn sm cut" data-cut title="Make a clip around this">Clip</button>' : ""}</div>`).join("");
+    ${S.cur.video ? '<button class="btn sm cut" data-cut title="Make a clip around this"><span class="t">Clip</span></button>' : ""}</div>`).join("");
   S.activeIdx = -2; S.needsCenter = true;
 }
 
@@ -359,7 +360,7 @@ function updateFollowBtn() {
   const top = row.offsetTop - evList.scrollTop, bottom = top + row.offsetHeight;
   const above = bottom <= 4, below = top >= evList.clientHeight - 4;
   btn.hidden = !(above || below);
-  if (!btn.hidden) { btn.className = "btn " + (above ? "top" : "bottom"); btn.textContent = (above ? "\u2191 " : "\u2193 ") + "Follow video"; }
+  if (!btn.hidden) { btn.className = "btn " + (above ? "top" : "bottom"); btn.innerHTML = label((above ? "\u2191 " : "\u2193 ") + "Follow video"); }
 }
 evList.addEventListener("scroll", () => updateFollowBtn(), {passive: true});
 evList.addEventListener("mouseenter", () => listHover = true);
@@ -863,7 +864,7 @@ async function loadClips() {
     <div><div class="champ">${esc(c.name)}</div>
     <div class="sub">${fmtClock(c.duration)} &middot; ${fmtBytes(c.bytes)}${c.champion ? " &middot; " + esc(c.champion) : ""}</div>
     <div class="sub">${esc((c.createdAt || "").replace("T", " ").slice(0, 16))}</div></div>
-    <span class="acts"><button class="btn sm" data-act="copy">Copy file</button><button class="btn sm danger" data-act="del">Delete</button></span></div>`).join("")
+    <span class="acts"><button class="btn sm" data-act="copy">${label("Copy file")}</button><button class="btn sm danger" data-act="del">${label("Delete")}</button></span></div>`).join("")
     || '<div class="item sub">No clips yet. Pick a marker and press "Clip", or press I / O while watching.</div>';
   refitSide();
 }
@@ -982,7 +983,11 @@ function stSync() {
   $("#stSave").disabled = !dirty;
   if (dirty) $("#stMsg").textContent = "";
 }
-$("#dlgSettings").addEventListener("input", stSync);
+$("#dlgSettings").addEventListener("input", e => {
+  const f = e.target;   // five digits are plenty (and all the box shows): a sixth is not taken
+  if (f.type === "number" && Number(f.value) > Number(f.max)) f.value = f.value.slice(0, 5);
+  stSync();
+});
 $("#dlgSettings").addEventListener("change", stSync);
 
 // "Browse...": Windows' own folder window (opened by lolrec on this PC - a web page cannot get a folder's path itself)
@@ -1009,7 +1014,7 @@ async function showCleanupPlan() {
     const p = await api("/api/cleanup/plan"), box = $("#stPlan");
     if (!p.games.length) { box.hidden = true; return; }
     box.hidden = false;
-    box.innerHTML = `With the saved limit, <b>${p.games.length}</b> old game${p.games.length === 1 ? "" : "s"} (${fmtBytes(p.bytes)}) would be deleted. This happens automatically after your next recorded game. <button class="btn sm" id="stCleanNow">Clean up now</button>`;
+    box.innerHTML = `With the saved limit, <b>${p.games.length}</b> old game${p.games.length === 1 ? "" : "s"} (${fmtBytes(p.bytes)}) would be deleted. This happens automatically after your next recorded game. <button class="btn sm" id="stCleanNow">${label("Clean up now")}</button>`;
     $("#stCleanNow").onclick = async () => {
       if (!await ask("Delete old games?", `${p.games.length} old game(s), ${fmtBytes(p.bytes)}, will be deleted for good (not to the Recycle Bin: this is to free space). Your clips are not touched.`)) return;
       if (S.cur && p.games.some(g => g.id === S.cur.id)) { unloadVideo(); await sleep(300); }

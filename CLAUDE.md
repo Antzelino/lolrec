@@ -89,6 +89,7 @@ every point is answered (fixed, or explained why not).
   leftovers that contain `lolrec.marker` and are not in use. Never run a built exe on the real desktop from tests/scratch without
   the `LOLREC_TEST_*` variables (it would register itself in Windows start-up and use the real data folder). Also: Windows calls the null device
   a console, so start the exe with a pipe (not DEVNULL) to test the double-click path.
+- `TODO.md` - things agreed with the owner but not done yet; remove an item when it is done.
 - `PLAN-native-app.md` - what is done and what is left on the way to an app that just works (tray app, own capture, own window are done; an installer is the main open item). `README.md` - user-facing docs: **update it with every
   user-visible change**. Its pictures are in `docs/screenshots/` (public on GitHub): taken from real games, with **every summoner
   name and the chat blurred** (the owner's too); keep it that way when retaking them.
@@ -99,6 +100,11 @@ every point is answered (fixed, or explained why not).
 - The window behaves like an app: `app.js` blocks the browser's right-click menu, shortcuts (except copy/paste/select/undo, zoom,
   F5), dragging (except clips) and drops; `winsys.prepare_window_profile` turns off Edge's selection pop-up in the window's profile.
 - The viewer has no native video controls (own Play/Mute/volume). Volume never affects exports.
+- Buttons (owner's choices): two heights, 28px and 24px (`.sm`); every label sits in `<span class="t">` (app.js `label()`) so
+  capitals are centred at every zoom (`tests/test_buttons.py` measures pixels). Measure zoom only with a really zoomed Edge
+  (`--force-device-scale-factor`, same pixels as Ctrl +); Playwright's `device_scale_factor` places text differently and has
+  passed buttons that were a pixel off. No hover on filter toggles or History/Clips
+  tabs, no pressed look; disabled buttons never react to hover; Delete turns red only on hover, except in the confirm box.
 - Left column and Events list are resizable; the left column's minimum is *measured* from its widest row; the window must never
   show a scrollbar (video takes the leftover height). Events minimum = exactly 3 rows (`--row-h`).
 - Event rows always read: killer icon, arrow, victim icon(s), then text ("You killed Ahri", "Zed killed you", "Kai'Sa: Penta Kill").
@@ -132,7 +138,7 @@ Suites run under load, so never assert right after an async UI action: wait for 
 **Screenshots land in `tests/.work/shots` - open the relevant ones (Read tool) and look at them** after any visual change; a green
 test does not prove it looks right. When you fix or add something: add a check to the matching `tests/test_*.py` (or a new suite
 in `SUITES` in `run_all.py`; split a suite that grows much past ~15 s), reproduce the bug first when you can. Use `BASE` / `PROJ`
-from `common.py`, never a fixed port or path. Do not run two copies at once (viewers on ports 29901-29919, mocks 29990-29996;
+from `common.py`, never a fixed port or path. Do not run two copies at once (viewers on ports 29901 and up, mocks 29990-29996;
 run_all refuses to start if one is busy). A test script run by hand (`py tests/test_x.py`) uses slot 0: `tests/.work/proj`, port 8799.
 The owner's real lolrec may be running (port 8765) while you test; it restarts itself when you edit files - that is fine.
 Never start the real app from a test copy or a worktree without the test variables below (it would point the Windows

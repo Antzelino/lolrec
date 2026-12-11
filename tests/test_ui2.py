@@ -111,10 +111,13 @@ with sync_playwright() as p:
        "timings are shown in ms with the defaults 3000 / 4000 / 4000")
     ok(not pg.query_selector("#stLoading") and not pg.query_selector("#stModes") and "Recording" not in pg.inner_text("#dlgSettings"),
        "the Recording section is gone (always records from the loading screen, every mode)")
-    widths = pg.evaluate("['#stLead','#stBefore','#stAfter'].map(s => document.querySelector(s).getBoundingClientRect().width)")
-    ok(all(55 <= w <= 72 for w in widths), f"the ms fields are compact (about 4 digits): {widths}")
-    pg.fill("#stLead", "9999"); fits = pg.evaluate("(() => { const e = document.getElementById('stLead'); return e.scrollWidth <= e.clientWidth; })()")
-    ok(fits, "a 4-digit value fits in the field"); pg.fill("#stLead", "3000")
+    widths = pg.evaluate("['#stMaxGames','#stMaxGb','#stLead','#stBefore','#stAfter'].map(s => document.querySelector(s).getBoundingClientRect().width)")
+    ok(all(w == 66 for w in widths), f"the number fields are all the same compact size (5 digits): {widths}")
+    pg.fill("#stLead", "88888"); fits = pg.evaluate("(() => { const e = document.getElementById('stLead'); return e.scrollWidth <= e.clientWidth; })()")
+    ok(fits, "a 5-digit value fits in the field")
+    pg.fill("#stLead", ""); pg.type("#stLead", "123456")
+    ok(pg.input_value("#stLead") == "12345", f"a sixth digit is not taken: {pg.input_value('#stLead')}")
+    pg.fill("#stLead", "3000")
     gap = pg.evaluate("""(() => { const [a, b] = document.querySelectorAll('.st-line > label');
         const r = document.createRange(); r.selectNodeContents(a); return b.getBoundingClientRect().left - r.getBoundingClientRect().right; })()""")
     ok(0 <= gap <= 10, f"no wide gap between 'before an event' and 'and ends' ({gap:.0f}px)")

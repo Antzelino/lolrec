@@ -50,7 +50,7 @@ with sync_playwright() as p:
         seen = [...b.querySelectorAll('svg.bi, .t')].filter(e => getComputedStyle(e).visibility !== 'hidden'), [i, t] = seen.map(r), o = r(b);
         return [Math.abs((i.left - o.left) - (o.right - t.right)), Math.abs((i.top + i.bottom) / 2 - (o.top + o.bottom) / 2),
                 Math.abs((t.top + t.bottom) / 2 - (o.top + o.bottom) / 2), getComputedStyle(seen[1]).color === getComputedStyle(b).color]; })""")
-    ok(all(x < 0.5 and iy < 0.5 and ty < 0.5 and same for x, iy, ty, same in off), f"Play and Settings: icon and word are centred and the word is not greyed: {off}")
+    ok(all(x < 0.5 and iy < 0.5 and ty < 1.1 and same for x, iy, ty, same in off), f"Play and Settings: icon and word are centred and the word is not greyed: {off}")
     ok(pg.evaluate("[video.volume, video.muted, document.getElementById('vol').value]")==[1,False,"1"], "default: viewer volume is exactly 100% and unmuted")
     box=pg.locator("#vol").bounding_box(); y=box["y"]+box["height"]/2
     pg.mouse.move(box["x"]+box["width"]/2,y); pg.mouse.down(); pg.mouse.move(box["x"]-60,y,steps=5); pg.mouse.up()

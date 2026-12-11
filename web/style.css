@@ -22,30 +22,63 @@ h3 { margin: 14px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .08e
 .lbl { color: var(--muted); }
 .vsep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
 
-/* buttons & inputs */
-.btn { background: var(--panel2); border: 1px solid var(--line); border-radius: 3px; padding: 4px 10px; cursor: pointer; text-decoration: none; display: inline-block; }
-.btn:hover { border-color: #55555e; }
-.btn.sm { padding: 2px 8px; font-size: 12px; }
+/* buttons & inputs. Two button heights: 28px, and 24px (.sm: secondary actions, and the same as the fields).
+   Every label is a <span class="t">, and the nudges below put its capitals in the middle. They are measured per zoom step
+   in a really zoomed Edge (tests/test_buttons.py); an imitated zoom draws text differently, so do not tune with one.
+   The line height must leave an even number of screen pixels inside the frame (20 in 28px, 16 in 24px), else the word
+   lands a pixel higher or lower depending on where the button happens to sit. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px; line-height: 20px;
+       white-space: nowrap; background: var(--panel2); border: 1px solid var(--line); border-radius: 3px; cursor: pointer; text-decoration: none; }
+.btn.sm { height: 24px; padding: 0 8px; font-size: 12px; line-height: 16px; }
+.btn .t, .tog .t, #tabs .t { display: block; transform: translateY(-1px); }                  /* 100 % */
+@media (min-resolution: 1.06dppx) and (max-resolution: 1.18dppx) {                           /* 110 % */
+  .btn .t, .tog .t, #tabs .t { transform: translateY(-.4px); }
+  .btn.sm .t { transform: translateY(-.8px); }
+}
+@media (min-resolution: 1.19dppx) {                                                          /* 125 % and up */
+  .btn .t, .tog .t { transform: translateY(-.8px); }
+  #tabs .t { transform: translateY(-1.4px); }
+}
+@media (min-resolution: 1.19dppx) and (max-resolution: 1.34dppx) { .tog .t { transform: translateY(-1.4px); } }   /* 125 % */
+@media (min-resolution: 1.65dppx) { .btn .t { transform: translateY(-1.2px); } }              /* 175 % */
+.btn:hover:not(:disabled) { border-color: #55555e; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #16130c; font-weight: 600; }
-.btn.primary:hover { filter: brightness(1.08); }
-.btn.danger:hover { border-color: var(--danger); color: #ee8a85; }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.08); }
+.btn.danger:hover:not(:disabled) { border-color: var(--danger); color: #ee8a85; }
 .btn:disabled { opacity: .5; cursor: default; }
+/* the "are you sure?" box: the button that deletes is red before you point at it */
+#askOk { border-color: var(--danger); color: #ee8a85; }
+#askOk:hover { background: rgba(201,82,77,.16); }
 input, select { background: var(--panel2); border: 1px solid var(--line); border-radius: 3px; padding: 3px 6px; }
+/* text boxes and the dropdown: as tall as the small buttons, with the text in the middle. The browser puts it low, and a
+   box's text cannot be lifted like a button's label, so the space under it does that. input.mono (the clip times): the
+   digit font sits higher by itself. Per zoom step, like the buttons. */
+input:not([type]), input[type=number], select { height: 24px; line-height: 16px; padding-top: 0; padding-bottom: 3px;
+       will-change: transform; }   /* whole screen pixels, like the pop-up windows below */
+input.mono { padding-bottom: 1px; }
+@media (min-resolution: 1.06dppx) and (max-resolution: 1.18dppx) {
+  input:not([type]), input[type=number], select { padding-bottom: 1px; }
+  input.mono { padding-bottom: 0; }
+}
+@media (min-resolution: 1.35dppx) {
+  input:not([type]), input[type=number], select { padding-bottom: 1.5px; }
+  input.mono { padding-bottom: 1px; }
+}
 input:focus, select:focus, button:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; }
 input[type=search] { width: 100%; }
 label { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
 label.chk { color: var(--text); }
-.tog { --c: #888; background: transparent; border: 1px solid var(--line); border-radius: 3px; padding: 3px 9px 3px 7px;
-       cursor: pointer; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.tog { --c: #888; background: transparent; border: 1px solid var(--line); border-radius: 3px; height: 24px; padding: 0 8px;
+       line-height: 16px; white-space: nowrap; cursor: pointer; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
 .tog::before { content: ""; width: 8px; height: 8px; background: var(--c); opacity: .35; }
 .tog.on { color: var(--text); border-color: #4a4a52; background: var(--panel2); }
 .tog.on::before { opacity: 1; }
-.tog small { color: var(--muted); font-size: 11px; }
+.tog small { color: var(--muted); font-size: 11px; line-height: 0; margin-left: 3px; }   /* on the label's baseline */
 
 /* sidebar */
 #side { width: var(--side-w, 320px); min-width: 0; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 #tabs { display: flex; border-bottom: 1px solid var(--line); }
-#tabs button { flex: 1; padding: 10px 0; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); cursor: pointer; font-weight: 600; }
+#tabs button { flex: 1; display: flex; align-items: center; justify-content: center; height: 40px; padding: 0; line-height: 16px; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); cursor: pointer; font-weight: 600; }
 #tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
 .panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .list { flex: 1; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; min-height: 0; }
@@ -139,6 +172,7 @@ label.chk { color: var(--text); }
 #main > #evwrap { flex: 0 1 var(--ev-h, 230px); min-height: calc(var(--row-h) * 3 + 1px); position: relative; display: flex; flex-direction: column; }
 #mlist2 { position: relative; flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--line); }
 #btnFollow { position: absolute; left: 50%; transform: translateX(-50%); z-index: 5; background: var(--accent); color: #17140d; border-color: var(--accent); font-weight: 600; box-shadow: 0 2px 10px rgba(0,0,0,.6); }
+#btnFollow:hover { filter: brightness(1.08); }
 #btnFollow.top { top: 8px; } #btnFollow.bottom { bottom: 8px; }
 .clipitem[draggable=true] { cursor: grab; }
 .mrow .tier + .cut, .mrow .grow + .cut { margin-left: 8px; }
@@ -146,6 +180,9 @@ label.chk { color: var(--text); }
 /* dialogs */
 dialog { background: var(--panel); color: var(--text); border: 1px solid #55555e; padding: 0; width: min(760px, 94vw); }
 dialog::backdrop { background: rgba(0,0,0,.6); }
+/* its own drawing layer, so it sits on whole screen pixels: centred between two pixels, the text of its buttons and boxes
+   was rounded differently from their frames (a pixel high or low, depending on the window's size) */
+dialog { will-change: transform; }
 .dlg-head, .dlg-foot { display: flex; gap: 8px; align-items: center; padding: 10px 14px; }
 .dlg-head { border-bottom: 1px solid var(--line); }
 .dlg-foot { border-top: 1px solid var(--line); }
@@ -162,10 +199,8 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .st-grid input.wide { width: 100%; }
 .st-folder { display: flex; gap: 6px; align-items: flex-end; }   /* a folder: its field and "Browse..." */
 .st-folder label { flex: 1; }
-.st-folder .btn { height: 25px; }
 .st-grid label { flex-wrap: wrap; }
-.st-grid input[type=number] { width: 90px; }
-.st-grid input.ms { width: 68px; }                 /* up to 4 digits (milliseconds) plus the spinner */
+.st-grid input[type=number] { width: 66px; }     /* five digits plus the up/down arrows */
 .st-line { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }   /* one sentence: no extra gap between its parts */
 .notice { border: 1px solid var(--accent); padding: 8px 10px; }
 
@@ -220,19 +255,15 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 #stage:fullscreen { background: #000; display: flex; }
 #stage:fullscreen video { max-height: 100vh; height: 100vh; }
 #transport { display: flex; gap: 8px; align-items: center; }
-/* icon buttons (Play, Mute, Settings): whole-pixel heights and icon sizes, so nothing lands between pixels at 100% */
-.btn.icbtn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px; line-height: 1; }
-.btn.sm.icbtn { height: 24px; }
+/* icon buttons (Play, Mute, Settings, zoom): whole-pixel icon sizes, so nothing lands between pixels at 100% */
 .btn.icbtn svg.bi { display: block; width: 12px; height: 12px; flex: none; fill: currentColor; }
 .btn.icbtn svg.bi.bi-lg { width: 14px; height: 14px; }
-/* the word's box is cut to exactly its capital letters, so centring the box centres what you see (at any zoom) */
-.btn.icbtn .t { display: block; text-box: trim-both cap alphabetic; }
 /* Play/Pause: both states share one grid cell (each centred); the hidden one only reserves width -> no jumping */
 .btn.icbtn .swap { display: grid; }
 .btn.icbtn .swap > span { grid-area: 1 / 1; display: flex; align-items: center; justify-content: center; gap: 6px; }
 .btn.icbtn .swap > span + span, .btn.icbtn.alt .swap > span:first-child { visibility: hidden; }
 .btn.icbtn.alt .swap > span + span { visibility: visible; }
-/* icon-only button (Mute): a square as tall as Play, same size whichever icon shows */
+/* icon-only button (Mute, zoom): a square as tall as Play, same size whichever icon shows */
 .btn.icbtn.icon-only { width: 24px; padding: 0; }
 .btn.icbtn.icon-only svg.bi + svg.bi, .btn.icbtn.icon-only.alt svg.bi:first-child { display: none; }
 .btn.icbtn.icon-only.alt svg.bi + svg.bi { display: block; }

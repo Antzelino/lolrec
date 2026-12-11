@@ -9,6 +9,8 @@
 <body>
 <!-- icons: flat, drawn in the text colour (fill: currentColor); the gear is computed, 8 identical tapered teeth -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-minus" viewBox="0 0 12 12"><path d="M1 5h10v2H1z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 12 12"><path d="M5 1h2v4h4v2H7v4H5V7H1V5h4z"/></symbol>
   <symbol id="i-play" viewBox="0 0 16 16"><path d="M2.5 1.5v13L13.5 8z"/></symbol>
   <symbol id="i-pause" viewBox="0 0 16 16"><path d="M2.8 1.8h4v12.4h-4zM9.2 1.8h4v12.4h-4z"/></symbol>
   <symbol id="i-sound" viewBox="0 0 16 16"><path d="M1 5.5h3l4-3.5v12l-4-3.5H1z"/><path d="M10.2 5.6a3.4 3.4 0 0 1 0 4.8M12.2 3.6a6.2 6.2 0 0 1 0 8.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
@@ -18,8 +20,8 @@
 
 <aside id="side">
   <nav id="tabs">
-    <button data-tab="games" class="on">History</button>
-    <button data-tab="clips">Clips</button>
+    <button data-tab="games" class="on"><span class="t">History</span></button>
+    <button data-tab="clips"><span class="t">Clips</span></button>
   </nav>
 
   <section id="p-games" class="panel"><div id="glist" class="list"></div></section>
@@ -46,8 +48,8 @@
       <div id="meta" class="sub">Play a game while lolrec is running; it shows up here when it ends.</div>
     </div>
     <div id="gameActions" hidden>
-      <button id="btnFolder" class="btn">Show in folder</button>
-      <button id="btnDelete" class="btn danger">Delete</button>
+      <button id="btnFolder" class="btn"><span class="t">Show in folder</span></button>
+      <button id="btnDelete" class="btn danger"><span class="t">Delete</span></button>
     </div>
   </header>
 
@@ -84,9 +86,9 @@
     <div id="overview"><div id="ovlayer"></div><div id="ovclip" hidden></div><div id="ovwin"></div><div id="ovplay"></div></div>
     <div class="tlfoot">
       <span class="grow"></span>
-      <button id="zout" class="btn sm" title="Zoom out">&minus;</button>
-      <button id="zin" class="btn sm" title="Zoom in">+</button>
-      <button id="zfit" class="btn sm" title="Show the whole game">Fit</button>
+      <button id="zout" class="btn sm icbtn icon-only" title="Zoom out" aria-label="Zoom out"><svg class="bi" aria-hidden="true"><use href="#i-minus"/></svg></button>
+      <button id="zin" class="btn sm icbtn icon-only" title="Zoom in" aria-label="Zoom in"><svg class="bi" aria-hidden="true"><use href="#i-plus"/></svg></button>
+      <button id="zfit" class="btn sm" title="Show the whole game"><span class="t">Fit</span></button>
     </div>
   </div>
 
@@ -97,8 +99,8 @@
       <label>End <input autocomplete="off" id="cpB" class="mono" size="9"></label>
       <span id="cpLen" class="mono sub"></span>
       <span class="grow"></span>
-      <button id="cpPreview" class="btn sm">Preview</button>
-      <button id="cpClose" class="btn sm" title="Close this panel without making a clip">Close</button>
+      <button id="cpPreview" class="btn sm"><span class="t">Preview</span></button>
+      <button id="cpClose" class="btn sm" title="Close this panel without making a clip"><span class="t">Close</span></button>
     </div>
     <div class="cp-row">
       <label>Name <input autocomplete="off" id="cpName" placeholder="optional" size="22"></label>
@@ -116,7 +118,7 @@
       </label>
       <label id="cpCustomWrap" hidden><input autocomplete="off" id="cpCustom" type="number" min="1" step="1" value="15" style="width:70px"> MB</label>
       <span class="grow"></span>
-      <button id="cpCreate" class="btn primary">Create clip</button>
+      <button id="cpCreate" class="btn primary"><span class="t">Create clip</span></button>
     </div>
     <div id="cpStatus" class="cp-status" hidden>
       <div id="cpBar"><i id="cpFill"></i></div>
@@ -133,42 +135,42 @@
   <div class="sectionhead"><span>Events</span> <span id="mcount" class="sub"></span></div>
   <div id="evwrap">
     <div id="mlist2"></div>
-    <button id="btnFollow" class="btn" hidden title="Scroll the list along with the video again">Follow video</button>
+    <button id="btnFollow" class="btn" hidden title="Scroll the list along with the video again"><span class="t">Follow video</span></button>
   </div>
 </main>
 
 <dialog id="dlgClip">
-  <div class="dlg-head"><b id="dcTitle"></b><button class="btn sm" id="dcRename" title="Give this clip, and its file, a new name">Rename</button>
+  <div class="dlg-head"><b id="dcTitle"></b><button class="btn sm" id="dcRename" title="Give this clip, and its file, a new name"><span class="t">Rename</span></button>
     <form id="dcForm" autocomplete="off" hidden><input id="dcName" autocomplete="off" spellcheck="false" maxlength="80" aria-label="New name">
-      <button class="btn sm primary" type="submit">Save</button><button class="btn sm" type="button" id="dcCancel">Cancel</button></form>
-    <span class="grow"></span><button class="btn sm" id="dcClose">Close</button></div>
+      <button class="btn sm primary" type="submit"><span class="t">Save</span></button><button class="btn sm" type="button" id="dcCancel"><span class="t">Cancel</span></button></form>
+    <span class="grow"></span><button class="btn sm" id="dcClose"><span class="t">Close</span></button></div>
   <video id="dcVideo" controls disablepictureinpicture></video>
   <div class="sub" id="dcMeta"></div>
   <div class="sub" id="dcMsg" role="alert"></div>
   <div class="dlg-foot">
-    <button class="btn" id="dcFolder">Show in folder</button>
-    <button class="btn" id="dcCopy">Copy file</button>
+    <button class="btn" id="dcFolder"><span class="t">Show in folder</span></button>
+    <button class="btn" id="dcCopy"><span class="t">Copy file</span></button>
     <span class="grow"></span>
-    <button class="btn danger" id="dcDelete">Delete clip</button>
+    <button class="btn danger" id="dcDelete"><span class="t">Delete clip</span></button>
   </div>
 </dialog>
 
 <dialog id="dlgSettings">
-  <div class="dlg-head"><b>Settings</b><span class="grow"></span><button class="btn sm" id="stClose">Close</button></div>
+  <div class="dlg-head"><b>Settings</b><span class="grow"></span><button class="btn sm" id="stClose"><span class="t">Close</span></button></div>
   <div class="st-grid">
     <h3>Storage</h3>
     <div class="st-folder"><label>Games folder <input autocomplete="off" id="stLib" class="wide"></label>
-      <button type="button" class="btn sm" id="stLibPick">Browse...</button></div>
+      <button type="button" class="btn sm" id="stLibPick"><span class="t">Browse...</span></button></div>
     <div class="sub" id="stLibNote"></div>
     <div class="st-folder"><label>Clips folder <input autocomplete="off" id="stClips" class="wide"></label>
-      <button type="button" class="btn sm" id="stClipsPick">Browse...</button></div>
+      <button type="button" class="btn sm" id="stClipsPick"><span class="t">Browse...</span></button></div>
     <div class="sub">Leave the clips folder empty to keep clips in a "clips" folder inside the games folder.</div>
 
     <fieldset id="stLimit">
       <legend>Automatic clean-up</legend>
       <label class="chk"><input type="radio" name="limit" value="none"> Keep everything (I delete games myself)</label>
-      <label class="chk"><input type="radio" name="limit" value="games"> Keep the latest <input autocomplete="off" id="stMaxGames" type="number" min="1" step="1"> games</label>
-      <label class="chk"><input type="radio" name="limit" value="gb"> Use at most <input autocomplete="off" id="stMaxGb" type="number" min="1" step="1"> GB of disk space</label>
+      <label class="chk"><input type="radio" name="limit" value="games"> Keep the latest <input autocomplete="off" id="stMaxGames" type="number" min="1" max="99999" step="1"> games</label>
+      <label class="chk"><input type="radio" name="limit" value="gb"> Use at most <input autocomplete="off" id="stMaxGb" type="number" min="1" max="99999" step="1"> GB of disk space</label>
       <div id="stUsage" class="usage"><div id="stUsageText"></div><div class="meter" id="stUsageMeter" hidden><i></i></div></div>
       <div class="sub">When the limit is passed, the oldest games are deleted after your next recording. The newest game and your clips are never deleted.</div>
     </fieldset>
@@ -178,17 +180,17 @@
     <label class="chk"><input type="checkbox" id="stAutostart"> Start with Windows</label>
 
     <h3>Viewer</h3>
-    <label>When I click an event, jump to <input autocomplete="off" id="stLead" class="ms" type="number" min="0" max="9999" step="100"> ms before it</label>
+    <label>When I click an event, jump to <input autocomplete="off" id="stLead" type="number" min="0" max="99999" step="100"> ms before it</label>
     <div class="st-line">
-      <label>Clip starts <input autocomplete="off" id="stBefore" class="ms" type="number" min="0" max="9999" step="100"> ms before an event</label>
-      <label>and ends <input autocomplete="off" id="stAfter" class="ms" type="number" min="0" max="9999" step="100"> ms after</label>
+      <label>Clip starts <input autocomplete="off" id="stBefore" type="number" min="0" max="99999" step="100"> ms before an event</label>
+      <label>and ends <input autocomplete="off" id="stAfter" type="number" min="0" max="99999" step="100"> ms after</label>
     </div>
     <div class="sub" id="stFfmpeg"></div>
   </div>
   <div class="dlg-foot">
     <span id="stMsg" class="sub"></span>
     <span class="grow"></span>
-    <button class="btn primary" id="stSave" disabled>Save</button>
+    <button class="btn primary" id="stSave" disabled><span class="t">Save</span></button>
   </div>
 </dialog>
 
@@ -198,8 +200,8 @@
     <div class="dlg-head"><b id="askTitle"></b></div>
     <div id="askText"></div>
     <div class="dlg-foot"><span class="grow"></span>
-      <button class="btn" value="" autofocus>Cancel</button>
-      <button class="btn danger" id="askOk" value="ok">Delete</button>
+      <button class="btn" value="" autofocus><span class="t">Cancel</span></button>
+      <button class="btn danger" id="askOk" value="ok"><span class="t">Delete</span></button>
     </div>
   </form>
 </dialog>
