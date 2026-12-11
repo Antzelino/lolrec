@@ -27,6 +27,9 @@ class FakeCapture:
     def rec_start(self): return self._t0
     def start(self): starts.append(1); self._t0 = time.monotonic()
     def trouble(self, s): return None
+    def describe(self): return "(a stand-in recorder)"
+    def watch(self): pass
+    def abort(self): pass
     def stop(self):
         self.dir.mkdir(parents=True, exist_ok=True)
         self.file = self.dir / "video.mp4"; self.file.write_bytes(b"x" * 1000); made.append(self); return self.file

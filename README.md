@@ -73,7 +73,8 @@ lolrec only films the window like any screen recorder; it does not touch the gam
 the taskbar to always see it): a dark tile with a gold ring. The dot in the middle turns **red while a game is being
 recorded**; hover it to see what lolrec is doing.
 - **Click** it to open lolrec's window (if it is already open, it comes to the front).
-- **Right-click** for the menu: *Open lolrec*, what it is doing right now, *Start with Windows*, *Open log*, *Quit lolrec*.
+- **Right-click** for the menu: *Open lolrec*, what it is doing right now, *Start with Windows*, *Open log*, *Save logs for support*,
+  *Quit lolrec*.
   Quitting also closes lolrec's window. Quitting during a game asks first, and saves the game as far as it was recorded.
 
 **Start lolrec.bat** (or `lolrec.exe`) starts lolrec if it isn't running, or just opens its window
@@ -193,12 +194,18 @@ markers) and `clips/` (each clip's details and thumbnail). You can rename a vide
 A video you move out of the folder simply disappears from lolrec until it is back.
 `config.json` (in the data folder) holds the settings that differ from the usual ones; most are in the viewer's Settings, the rest
 (video quality, sync adjustment, polling) are documented in `lolrec/config.py`.
-`logs/lolrec.log` (in the data folder) is lolrec's log (what the recorder did, errors); the tray menu's *Open log* opens it. When it gets big, the
+`logs/lolrec.log` (in the data folder) is lolrec's log; the tray menu's *Open log* opens it. It says, with date and time, what lolrec was
+waiting for, what the recorder, ffmpeg and the game's API did, every error and crash, and what PC it runs on. When it gets big, the
 previous one is kept as `lolrec.old.log`. `cache/` (also there) holds champion icons and small files lolrec keeps for itself (safe to delete
 while lolrec is not running).
 
 **If something goes wrong:** lolrec restarts itself if it crashes (and shows a message if it keeps crashing). The log says
 what happened. To start completely fresh: *Quit lolrec* in the tray menu, then **Start lolrec.bat**.
+
+**Sending a problem to whoever helps you:** right-click the tray icon > *Save logs for support*. It makes one zip file (in the
+`reports` folder of the data folder) and shows it, so you can send it as it is. It holds the logs, a description of your PC (Windows,
+graphics card, screens, folders, changed settings) and a list of your recent games - no videos and no player names, and your
+Windows user name is replaced by `~`. Send it soon after the problem: old lines are eventually dropped.
 
 ## Adding features later
 

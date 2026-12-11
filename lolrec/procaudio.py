@@ -124,6 +124,7 @@ class ProcessSound:
         self._thread = None
         self._opened = threading.Event()
         self._error = None
+        self.lost = None             # why the sound stopped arriving in the middle, if it did
 
     def start(self, on_data, timeout: float = 10.0) -> None:
         if sys.platform != "win32":
@@ -184,7 +185,11 @@ class ProcessSound:
                 kernel32.WaitForSingleObject(event, 50)
                 while not self._stop.is_set():
                     n = c_uint32()
-                    if _call(capture, 5, (POINTER(c_uint32), byref(n))) < 0 or n.value == 0:
+                    hr = _call(capture, 5, (POINTER(c_uint32), byref(n)))
+                    if hr < 0:
+                        self.lost = f"Windows error 0x{hr & 0xFFFFFFFF:08X}"
+                        break
+                    if n.value == 0:
                         break
                     data, frames, flags = c_void_p(), c_uint32(), c_ulong()
                     if _call(capture, 3, (POINTER(c_void_p), byref(data)), (POINTER(c_uint32), byref(frames)),

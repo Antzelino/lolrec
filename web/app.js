@@ -16,6 +16,16 @@ async function api(path, opts = {}) {
   return data;
 }
 
+// what goes wrong in this page is written to lolrec's log (the same message once)
+const reported = new Set();
+function report(message) {
+  if (reported.has(message) || reported.size >= 20) return;
+  reported.add(message);
+  api("/api/log", {method: "POST", body: {message}}).catch(() => {});
+}
+window.addEventListener("error", e => e.message && report(`script error: ${e.message} (${String(e.filename).split("/").pop()}:${e.lineno})`));
+window.addEventListener("unhandledrejection", e => report(`unhandled error: ${e.reason && (e.reason.stack || e.reason)}`));
+
 let toastTimer = null;
 function toast(msg, bad = false, actions = []) {
   const t = $("#toast"); t.className = bad ? "bad" : ""; t.textContent = "";
@@ -282,6 +292,8 @@ video.addEventListener("loadedmetadata", onVideoMeta);
 video.addEventListener("durationchange", onVideoMeta);
 video.addEventListener("error", () => {
   if (!video.getAttribute("src")) return;
+  const err = video.error || {};
+  report(`video did not play: ${video.getAttribute("src")} (error ${err.code}: ${err.message})`);
   const nv = $("#novideo"); nv.hidden = false; video.style.display = "none";
   nv.textContent = "This video file could not be played. It may be damaged (for example if lolrec or Windows stopped while it was being recorded).";
 });

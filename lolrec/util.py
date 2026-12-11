@@ -3,16 +3,65 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import sys
 import time
 from pathlib import Path
 
 
+def _home_pattern():
+    parts = [p for p in re.split(r"[\\/]+", os.path.expanduser("~")) if p]
+    # (either kind of slash, once or doubled as in a repr(); only a whole folder name, not "Ann" inside "Anna")
+    return re.compile(r"[\\/]+".join(map(re.escape, parts)) + r"(?![\w.-])", re.IGNORECASE) if len(parts) > 1 else None
+
+
+_HOME = _home_pattern()
+
+
+def scrub(text: str) -> str:
+    """Logs get sent to other people: the home folder (and with it the Windows user name) is written as ~."""
+    return _HOME.sub("~", text) if _HOME else text
+
+
 def log(msg: str) -> None:
-    line = time.strftime("[%H:%M:%S] ") + msg
+    """One entry in lolrec's log (the app's output goes to logs/lolrec.log, see lolrec/launcher.py)."""
+    now = time.time()
+    line = f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now))}.{int(now * 1000) % 1000:03d} {scrub(str(msg))}\n"
+    out = sys.stdout
+    if out is None:
+        return
     try:
-        print(line, flush=True)
-    except UnicodeEncodeError:
-        print(line.encode("ascii", "replace").decode("ascii"), flush=True)
+        try:
+            out.write(line)     # one write, so that lines of different threads do not run into each other
+        except UnicodeEncodeError:
+            out.write(line.encode("ascii", "replace").decode("ascii"))
+        out.flush()
+    except (OSError, ValueError):
+        pass
+
+
+class Changes:
+    """Log something that is looked at again and again only when it is different from last time."""
+
+    def __init__(self):
+        self.seen = {}
+
+    def __call__(self, key: str, value, message: str = None) -> bool:
+        if key in self.seen and self.seen[key] == value:
+            return False
+        self.seen[key] = value
+        log(message or f"{key}: {value}")
+        return True
+
+
+def short_error(e: BaseException) -> str:
+    """One line that says what kind of error this was ("ConnectionError", "HTTPError: 404 ...")."""
+    name = type(e).__name__
+    if name in ("ConnectionError", "ConnectTimeout"):
+        return "no connection"
+    if name == "ReadTimeout":
+        return "no answer in time"
+    return f"{name}: {str(e)[:200]}"
 
 
 def test_desktop(action: str, detail) -> bool:

@@ -24,6 +24,9 @@ every point is answered (fixed, or explained why not).
 - `lolrec/tray.py` (ctypes Shell_NotifyIcon, no packages), `lolrec/icon.py` (icon drawn in code: tray, exe icon, favicon),
   `lolrec/winsys.py` (Run key `HKCU\...\Run\lolrec`, message boxes, lolrec's own window = Edge/Chrome `--app` with a profile in `cache/window` of the data folder),
   `lolrec/status.py` (recorder state -> tray + `/api/status` + the viewer's bottom-left line + notifications).
+- **Logs are how other people's problems get debugged** (`util.log`, `lolrec/diag.py`: PC description, crash hooks, the support zip).
+  Anything that waits, gives up, retries or swallows an error must say so in the log (on change, or every so often - not on every
+  poll). Never log summoner names or the game's command line.
 - `lolrec/capture.py` - the built-in recorder (replaced OBS). Video: ffmpeg `gfxcapture` (Windows Graphics Capture) of the League
   window (found by process name with ctypes) -> hardware H.264 (NVENC -> AMF -> QSV -> libx264; the one that worked is
   remembered in `cache/encoder.txt`) -> `video.mkv`. Sound: only the game's own - Windows 10 2004+ "process loopback" of League's process tree (`lolrec/procaudio.py`,

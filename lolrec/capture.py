@@ -21,10 +21,12 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
+from .diag import free_gb
 from .ffmpegutil import find_ffmpeg
-from .util import log
+from .util import log, scrub
 
 WINDOWS = sys.platform.startswith("win")
 GAME_EXE = "league of legends.exe"
@@ -52,8 +54,26 @@ def find_game_window():
     """(window handle, width, height) of League's game window (its drawing area, in pixels), or None if there is none."""
     if FAKE:
         return (0, 640, 360)
-    if NO_WINDOW or not WINDOWS:
+    found = [(w * h, hwnd, w, h) for hwnd, w, h, visible in game_windows() if visible and w >= 200 and h >= 200]
+    if not found:
         return None
+    _, hwnd, w, h = max(found)
+    return hwnd, w, h
+
+
+def describe_windows() -> str:
+    """For the log, when there is no window to film: what the game process does have."""
+    try:
+        found = [f"{w}x{h} {'visible' if visible else 'hidden'}" for _, w, h, visible in game_windows()]
+    except Exception as e:
+        return f"could not list windows ({e})"
+    return ", ".join(found[:8]) or "the game process has no window"
+
+
+def game_windows() -> list:
+    """[(window handle, width, height, visible)] of every window of League's game process."""
+    if NO_WINDOW or not WINDOWS:
+        return []
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -76,8 +96,6 @@ def find_game_window():
     proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
     def each(hwnd, _):
-        if not user32.IsWindowVisible(hwnd):
-            return True
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         h = kernel32.OpenProcess(0x1000, False, pid.value)   # PROCESS_QUERY_LIMITED_INFORMATION
@@ -90,16 +108,12 @@ def find_game_window():
                     and os.path.basename(buf.value).lower() == GAME_EXE:
                 r = wintypes.RECT()
                 user32.GetClientRect(hwnd, ctypes.byref(r))
-                if r.right >= 200 and r.bottom >= 200:
-                    found.append((r.right * r.bottom, int(hwnd), r.right, r.bottom))
+                found.append((int(hwnd), r.right, r.bottom, bool(user32.IsWindowVisible(hwnd))))
         finally:
             kernel32.CloseHandle(h)
         return True
     user32.EnumWindows(proto(each), 0)
-    if not found:
-        return None
-    _, hwnd, w, h = max(found)
-    return hwnd, w, h
+    return found
 
 
 def window_pid(hwnd) -> int:
@@ -160,6 +174,26 @@ def _spawn(cmd, **kw) -> subprocess.Popen:
     p = subprocess.Popen(cmd, creationflags=_NOWIN | _BELOW_NORMAL, **kw)
     _bind_to_job(p)
     return p
+
+
+def _log_ffmpeg(stream, what: str, keep=None) -> None:
+    """Pass what ffmpeg complains about into the log as it happens (not the same line over and over, and not without end)."""
+    seen = {}
+    try:
+        for line in stream:
+            if isinstance(line, bytes):
+                line = line.decode("utf-8", "replace")
+            line = line.strip()
+            if not line:
+                continue
+            if keep is not None:
+                keep.append(line)
+            kind = re.sub(r"0x[0-9a-fA-F]+|\d+", "#", line)
+            seen[kind] = seen.get(kind, 0) + 1
+            if seen[kind] <= 3 and len(seen) <= 40:
+                log(f"ffmpeg ({what}): {scrub(line)[:400]}" + (" (not logging more of these)" if seen[kind] == 3 else ""))
+    except (OSError, ValueError):
+        pass
 
 
 # ------------------------------------------------------------------ video settings
@@ -258,6 +292,13 @@ class Capture:
         self._rec_start = None
         self._audio_t0 = None
         self._audio_ok = False
+        self._frames = 0              # pictures of the current part, and when the last new one came (for the log)
+        self._frame_at = None
+        self._progress = {}
+        self._stalled = False
+        self._heard = 0               # sample frames that really came from the game (the rest is filled-in silence)
+        self._sound = None
+        self._sound_lost = False
         self.video_file = self.dir / "video.mkv"
         self.audio_file = self.dir / "audio.mka"
         self.final_file = self.dir / "video.mp4"
@@ -270,14 +311,48 @@ class Capture:
 
     def start(self) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
+        log(f"Capture: working in {self.dir} ({free_gb(self.dir)}).")
         if find_ffmpeg() is None:
             self.problem = "ffmpeg was not found."
+            log("WARNING: ffmpeg was not found.")
             return
         self._vthread = threading.Thread(target=self._video_loop, name="capture-video", daemon=True)
         self._vthread.start()
         if self.cfg.get("record_audio", True):
             self._athread = threading.Thread(target=self._audio_loop, name="capture-audio", daemon=True)
             self._athread.start()
+
+    def describe(self) -> str:
+        """One line about how the recording is doing, for the log."""
+        if self._frame_at is None:
+            text = "Picture: none yet"
+        else:
+            size = sum(p[0].stat().st_size for p in self.parts if p[0].exists())
+            text = (f"Picture: {self._frames} frames in part {len(self.parts)}, last new one "
+                    f"{time.monotonic() - self._frame_at:.0f} s ago, {size / 1e6:.0f} MB, "
+                    f"{self._progress.get('drop_frames', '?')} dropped, {self._progress.get('dup_frames', '?')} repeated, "
+                    f"speed {self._progress.get('speed', '?')}")
+        if not self.cfg.get("record_audio", True):
+            return text + ". Sound: off."
+        if self.audio_problem:
+            return text + f". Sound: none ({self.audio_problem})"
+        if self._audio_t0 is None:
+            return text + ". Sound: not started yet."
+        return text + f". Sound: {self._heard / 48000:.0f} s heard from the game in {time.monotonic() - self._audio_t0:.0f} s."
+
+    def watch(self) -> None:
+        """Call now and then while the game is on: says in the log when the picture or the sound stops arriving."""
+        if self._stop.is_set():
+            return
+        if self._frame_at is not None:
+            stalled = time.monotonic() - self._frame_at > 10
+            if stalled != self._stalled:
+                self._stalled = stalled
+                log("WARNING: no new picture for 10 s. " + describe_windows() if stalled else "The picture is arriving again.")
+        sound = self._sound
+        if sound is not None and sound.lost and not self._sound_lost:
+            self._sound_lost = True
+            log(f"WARNING: the game's sound stopped arriving: {sound.lost}")
 
     def wait_for_picture(self, timeout: float) -> bool:
         return self._first_frame.wait(timeout)
@@ -293,17 +368,20 @@ class Capture:
 
     def stop(self):
         """End the recording and join video + sound. Returns the finished file, or None (see .problem)."""
+        log("Stopping the recording. " + self.describe())
         self._end()
         if not self._video_parts():
             self.problem = self.problem or "the game window could not be recorded."
             return None
         a_ok = self._audio_ok and self.audio_file.exists() and self.audio_file.stat().st_size > 0
         t = time.monotonic()
-        log("Saving: joining the picture and the sound...")
+        sizes = ", ".join(f"{f.name} {f.stat().st_size / 1e6:.1f} MB" for f in
+                          [*(p[0] for p in self._video_parts()), self.audio_file] if f.exists())
+        log(f"Saving: joining the picture and the sound... ({sizes}; sound {'included' if a_ok else 'NOT included'})")
         try:
             self._mux(a_ok)
         except Exception as e:
-            log(f"WARNING: could not finish the video ({e})")
+            log(f"WARNING: could not finish the video ({type(e).__name__}: {e})")
             self.problem = "the video could not be finished."
             return None
         log(f"Saving: joined in {time.monotonic() - t:.1f} s.")
@@ -337,6 +415,7 @@ class Capture:
         return kept
 
     def discard(self) -> None:
+        log(f"Capture: removing {self.dir}.")
         self._end()
         shutil.rmtree(self.dir, ignore_errors=True)
 
@@ -391,6 +470,8 @@ class Capture:
         # freezes for good. The time limit is far above what even a very long game needs.
         r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
                            creationflags=_NOWIN, timeout=900)
+        if r.stderr and r.stderr.strip():
+            log(f"ffmpeg (joining, exit code {r.returncode}):\n" + r.stderr.strip()[-3000:])
         if r.returncode != 0 or not self.final_file.exists():
             raise CaptureError((r.stderr or "ffmpeg failed").strip().splitlines()[-1])
 
@@ -404,12 +485,21 @@ class Capture:
         failures = 0
         short = 0
         size = None          # the picture size of the first part; later parts must have the same
+        began = said = time.monotonic()
+        window = None
+        log(f"Capture: encoders to try, in order: {', '.join(order)}.")
         while not self._stop.is_set() and (self.parts or time.monotonic() < deadline):
             win = self.find()
             if win is None:
+                if time.monotonic() - said >= 15:
+                    said = time.monotonic()
+                    log(f"Capture: no game window to film after {said - began:.0f} s. {describe_windows()}")
                 self._stop.wait(0.5)
                 continue
             size = size or video_size(win[1], win[2], cfg)
+            if win != window:
+                window = win
+                log(f"Capture: game window {win[1]}x{win[2]} (handle {win[0]}), recording at {size[0]}x{size[1]}.")
             got = False
             for enc in order:
                 if self._stop.is_set():
@@ -428,7 +518,7 @@ class Capture:
                             pass
                     break
                 if "No such filter" in why:
-                    self.problem = ("this ffmpeg is too old to record a window (restart lolrec to get a newer one).")
+                    self.problem = "this ffmpeg is too old to record a window (restart lolrec to get a newer one)."
                     log(f"WARNING: no video - {why}")
                     return
                 log(f"Video encoder {enc} did not start ({why}); trying the next one...")
@@ -451,17 +541,21 @@ class Capture:
             self._stop.wait(5.0 if self.parts else 1.0)
         if not self._first_frame.is_set() and not self._stop.is_set():
             self.problem = "the game window never appeared."
+        if self.problem:
+            log(f"Capture: giving up on the picture: {self.problem} {describe_windows()}")
 
     def _run_video(self, ff, win, enc, out: Path, size):
         """Run ffmpeg once. Returns (it produced pictures, why it ended)."""
         cmd = _video_command(ff, win, enc, self.cfg, out, size)
         out.unlink(missing_ok=True)
+        log("Capture: starting ffmpeg: " + subprocess.list2cmdline(cmd))
+        started = time.monotonic()
         p = _spawn(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
         self._vproc = p
         if self._stop.is_set():       # stop() came while it was starting
             self._ask_to_finish(p)
-        err = []
-        reader = threading.Thread(target=lambda: [err.append(ln.strip()) for ln in p.stderr], daemon=True)
+        err = deque(maxlen=20)
+        reader = threading.Thread(target=_log_ffmpeg, args=(p.stderr, "video", err), name="ffmpeg-video-log", daemon=True)
         reader.start()
         got = False
         out_time = None
@@ -473,7 +567,11 @@ class Capture:
             if key == "out_time_us" and val.lstrip("-").isdigit():
                 out_time = int(val) / 1e6
             elif key == "frame" and val.isdigit():
+                if int(val) > frames:
+                    self._frames, self._frame_at = int(val), time.monotonic()
                 frames = int(val)
+            elif key in ("drop_frames", "dup_frames", "speed"):
+                self._progress[key] = val
             elif key == "progress" and frames >= 1 and out_time is not None and out_time >= 0:
                 # the video has reached `out_time` seconds right now; the earliest such estimate is the closest one
                 est = time.monotonic() - out_time - lag
@@ -488,10 +586,12 @@ class Capture:
                     part = [out, best]
                     self.parts.append(part)
                     self._first_frame.set()
-                    log(f"Recording the game window ({enc}).")
+                    log(f"Recording the game window ({enc}). First picture after {time.monotonic() - started:.1f} s.")
         p.wait()
         reader.join(2)
-        why = " | ".join(err[-3:]) if err else f"ffmpeg exited with code {p.returncode}"
+        log(f"Capture: ffmpeg (video) ended with exit code {p.returncode} after {time.monotonic() - started:.0f} s, "
+            f"{frames} frames{', stopped by lolrec' if self._stop.is_set() else ''}.")
+        why = " | ".join(list(err)[-3:]) if err else f"ffmpeg exited with code {p.returncode}"
         return got, re.sub(r"\s+", " ", why)[:300]
 
     # ---- sound
@@ -503,6 +603,7 @@ class Capture:
         from .procaudio import ProcessSound
         deadline = time.monotonic() + float(self.cfg.get("loading_timeout_seconds", 900))
         pid = None
+        began = said = time.monotonic()
         while pid is None:
             win = self.find()
             if win is not None:
@@ -511,13 +612,18 @@ class Capture:
                 self.audio_problem = "the game was not found."
                 return None
             else:
+                if time.monotonic() - said >= 60:
+                    said = time.monotonic()
+                    log(f"Capture: sound still waits for the game window after {said - began:.0f} s.")
                 self._stop.wait(0.5)
+        log(f"Capture: asking Windows for the sound of process {pid}.")
         sound = ProcessSound(pid)
         try:
             sound.start(q.put)
         except OSError as e:
             self.audio_problem = str(e)
             return None
+        log("Capture: listening to the game's sound.")
         return sound
 
     def _audio_loop(self) -> None:
@@ -526,7 +632,7 @@ class Capture:
         rate, ch = 48000, 2
         if not FAKE:
             try:
-                sound = self._open_sound(q)
+                sound = self._sound = self._open_sound(q)
             except Exception as e:
                 self.audio_problem = str(e)
             if sound is None:
@@ -535,7 +641,8 @@ class Capture:
         ff = find_ffmpeg()
         cmd = [ff, "-hide_banner", "-loglevel", "error", "-y", "-f", "s16le", "-ar", str(rate), "-ac", str(ch),
                "-i", "pipe:0", "-ac", "2", "-c:a", "aac", "-b:a", "160k", "-f", "matroska", str(self.audio_file)]
-        proc = self._aproc = _spawn(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = self._aproc = _spawn(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        threading.Thread(target=_log_ffmpeg, args=(proc.stderr, "sound"), name="ffmpeg-sound-log", daemon=True).start()
         t0 = time.monotonic()
         self._audio_t0 = t0
         bpf = 2 * ch                  # bytes per sample frame
@@ -549,6 +656,7 @@ class Capture:
                 if data is not None:
                     proc.stdin.write(data)
                     written += len(data) // bpf
+                    self._heard += len(data) // bpf
                 else:
                     # Windows sends nothing while it is silent: fill the gap so the sound stays in step with the clock
                     gap = int((time.monotonic() - t0) * rate) - written
@@ -576,6 +684,9 @@ class Capture:
             try:
                 proc.wait(20)
             except subprocess.TimeoutExpired:
+                log("WARNING: ffmpeg (sound) did not finish; closing it.")
                 proc.kill()
+            log(f"Capture: sound ended (ffmpeg exit code {proc.poll()}): {self._heard / rate:.0f} s heard from the game, "
+                f"{written / rate:.0f} s written.")
         if self.audio_file.exists() and self.audio_file.stat().st_size > 0:
             self._audio_ok = True

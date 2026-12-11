@@ -7,6 +7,7 @@ from __future__ import annotations
 import shutil
 import statistics
 import time
+import traceback
 from datetime import datetime
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from .capture import Capture
 from .ffmpegutil import probe
 from .names import game_mode_name
 from .storage import game_record_path, save_game
-from .util import log, norm
+from .util import log, norm, short_error
 
 
 def _safe(s) -> str:
@@ -61,7 +62,8 @@ class Session:
         """Read roster + scores from allgamedata. Keeps the previous snapshot if the call fails."""
         try:
             d = self.lc.all_game_data()
-        except Exception:
+        except Exception as e:
+            log(f"Could not read the players and scores: {short_error(e)}")
             return False
         players = []
         for p in d.get("allPlayers", []):
@@ -112,6 +114,7 @@ class Session:
             if self._snapshot():
                 break
             time.sleep(0.5)
+        log(f"Read {len(self.players)} players; you are player number {self.me['index']}.")
         if self.me["index"] is None:
             log("WARNING: could not work out which player is you - add your name to 'my_names' in config.json")
 
@@ -154,6 +157,8 @@ class Session:
         proc_seen = False   # only trust "the process is gone" if we have actually seen that process during this game
         last_proc = 0.0
         closing_in = False   # an inhibitor has fallen: the game can end any moment
+        failing = None       # (what went wrong, since when) while the game's API does not answer
+        last_alive = time.monotonic()
         while True:
             if self.stop is not None and self.stop.is_set():
                 log("lolrec is closing - saving the game as far as it was recorded.")
@@ -163,6 +168,9 @@ class Session:
                 stats = self.lc.game_stats()
                 t1 = time.monotonic()
                 evs = self.lc.events()
+                if failing:
+                    log(f"The game API answers again after {time.monotonic() - failing[1]:.0f} s.")
+                    failing = None
                 last_ok = time.monotonic()
                 misses = 0
                 self.game_time = float(stats.get("gameTime", self.game_time))
@@ -174,6 +182,8 @@ class Session:
                         continue
                     self.seen.add(eid)
                     self.events.append(e)
+                    if e.get("EventName") in ("GameStart", "InhibKilled", "GameEnd"):
+                        log(f"Game event: {e.get('EventName')} at game time {float(e.get('EventTime') or 0):.0f} s.")
                     if e.get("EventName") == "InhibKilled":
                         closing_in = True
                     if e.get("EventName") == "GameEnd" and ended_at is None:
@@ -181,11 +191,22 @@ class Session:
                         self.result = e.get("Result")
                         self._snapshot()  # final scoreboard, while the game is still up
                         log(f"Game ended ({self.result}). Recording until you leave the end screen...")
-            except Exception:
+            except Exception as e:
                 if ended_at is not None:
                     misses += 1
+                why = short_error(e)
+                if failing is None or failing[0] != why:
+                    log(f"The game API stopped answering at game time {self.game_time:.0f} s: {why}")
+                    failing = (why, failing[1] if failing else time.monotonic())
 
             now = time.monotonic()
+            if now - last_alive >= 60:
+                last_alive = now
+                log(f"In game: game time {self.game_time:.0f} s, {len(self.events)} events, "
+                    f"game process {'running' if proc.game_running() else 'NOT seen'}. "
+                    + (self.capture.describe() if self.capture is not None else "No video."))
+            if self.capture is not None:
+                self.capture.watch()
             if self.capture is not None and not self._warned and ended_at is None:
                 why = self.capture.trouble(self.game_time)
                 if why:    # tell the user now, not after a whole game without video
@@ -207,7 +228,8 @@ class Session:
                     log("Still on the end screen after a long time - stopping the recording.")
                     return
             elif now - last_ok >= float(cfg["lost_grace_seconds"]):
-                log("Lost contact with the game - finishing up.")
+                log(f"Lost contact with the game for {now - last_ok:.0f} s - finishing up. League programs: "
+                    f"{', '.join(proc.league_processes()) or 'none'}.")
                 return
             if now - last_save >= 30:
                 self._save("recording")
@@ -228,6 +250,8 @@ class Session:
         self._snapshot()  # best effort; fails quietly if the game already closed
         video = None
         cap = self.capture
+        log(f"Finishing the game: game time {self.game_time:.0f} s, {len(self.events)} events, result {self.result}, "
+            f"{len(self.samples)} clock samples.")
         if cap is not None:
             out = cap.stop()      # ends the recording and joins picture and sound (a few seconds)
             if out and self.samples:
@@ -237,6 +261,7 @@ class Session:
                     # video time = game time + offset: the clock time of game second 0, counted from the video's start
                     offset = statistics.median(self.samples) - cap.rec_start + float(cfg.get("sync_adjust_seconds", 0))
                     info = probe(dest)
+                    log(f"Video: {dest} ({dest.stat().st_size / 1e6:.0f} MB, {info}), offset {offset:.2f} s.")
                     if cap.audio_problem:
                         status.warn(f"The last game was recorded without sound: {cap.audio_problem}")
                     video = {"file": dest.name, "offset": round(offset, 3),
@@ -244,8 +269,10 @@ class Session:
                              "duration": round(info["duration"], 3) if info.get("duration") else None,
                              "size": dest.stat().st_size}
                 except Exception as e:
-                    log(f"WARNING: could not store the video ({e}); it is still at {out}")
+                    log(f"WARNING: could not store the video ({e}); it is still at {out}\n" + traceback.format_exc().rstrip())
             else:
+                if out:
+                    log("WARNING: there is a video but the game API never gave a game time to line it up with.")
                 why = cap.problem or "the recording could not be found."
                 log(f"WARNING: no video - {why}")
                 raw = self.library / "unfinished" / self.id

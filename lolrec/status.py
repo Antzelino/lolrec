@@ -5,6 +5,8 @@ from __future__ import annotations
 import threading
 import time
 
+from .util import log
+
 _lock = threading.Lock()
 _listeners: list = []
 _now = {"state": None, "champion": None, "mode": None, "since": None, "warning": None, "recorder": False}
@@ -29,6 +31,7 @@ def set_state(state, champion=None, mode=None) -> None:
         if _now["state"] == state and _now["champion"] == champion and _now["mode"] == mode:
             return
         _now.update(state=state, champion=champion, mode=mode, since=time.time())
+    log(f"State: {state or 'off'}")
     _emit("state", None)
 
 
@@ -36,6 +39,7 @@ def warn(text) -> None:
     """A problem the user should know about (e.g. a game recorded without video). Stays until clear_warning()."""
     with _lock:
         _now["warning"] = text
+    log(f"Warning shown to the user: {text}")
     _emit("state", None)
 
 
@@ -49,6 +53,7 @@ def clear_warning() -> None:
 
 def notify(title: str, text: str, level: str = "info") -> None:
     """A one-off message (the tray shows it as a Windows notification). level: info | warning."""
+    log(f"Notification: {title} | {text}")
     _emit("notify", {"title": title, "text": text, "level": level})
 
 

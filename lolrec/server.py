@@ -7,10 +7,12 @@ import os
 import socket
 import sys
 import threading
+import traceback
 import webbrowser
 from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory
+from werkzeug.exceptions import HTTPException
 from werkzeug.serving import ThreadedWSGIServer
 
 from lolrec import clips as clipmod
@@ -19,6 +21,7 @@ from lolrec.config import BUNDLE, DATA, load_config, update_config
 from lolrec.ffmpegutil import find_ffmpeg, probe
 from lolrec.storage import (delete_game, find_game, iter_games, library_path, plan_prune, prune, save_game,
                             summarize, upgrade_games, usage)
+from lolrec.util import log
 
 WEB = BUNDLE / "web"
 app = Flask(__name__, static_folder=str(WEB), static_url_path="/static")
@@ -29,6 +32,7 @@ def cfg():
 
 
 def err(msg, code=400):
+    log(f"Viewer: {request.method} {request.path} was refused ({code}): {msg}")
     return jsonify({"error": msg}), code
 
 
@@ -49,6 +53,27 @@ def guard():
         origin = request.headers.get("Origin")
         if origin and origin.split("://", 1)[-1] not in {request.host}:
             abort(403)
+
+
+@app.errorhandler(Exception)
+def failed(e):
+    if isinstance(e, HTTPException):
+        return e
+    log(f"Viewer: {request.method} {request.path} failed:\n" + traceback.format_exc().rstrip())
+    return jsonify({"error": "something went wrong - see the log"}), 500
+
+
+_page_errors = 0
+
+
+@app.post("/api/log")
+def api_log():
+    """The page reports what went wrong in it (a script error, a video that does not play)."""
+    global _page_errors
+    _page_errors += 1
+    if _page_errors <= 50:
+        log("Viewer page: " + str((request.get_json(silent=True) or {}).get("message"))[:600])
+    return jsonify({"ok": True})
 
 
 @app.after_request
@@ -129,6 +154,7 @@ def api_delete_game(gid):
         freed = delete_game(library_path(cfg()), gid, to_bin=True)
     except OSError as e:
         return err(str(e), 409)
+    log(f"Deleted game {gid} (by hand, to the Recycle Bin).")
     return jsonify({"deleted": gid, "freedBytes": freed})
 
 
@@ -171,6 +197,7 @@ def api_cleanup_plan():
 @app.post("/api/cleanup")
 def api_cleanup():
     done = prune(cfg())
+    log(f"Clean-up from Settings: deleted {', '.join(d['id'] for d in done) or 'nothing'}.")
     return jsonify({"deleted": len(done), "freedBytes": sum(d["size"] for d in done)})
 
 
@@ -347,6 +374,7 @@ def api_settings_set():
     except (ValueError, TypeError) as e:
         return err(str(e))
     before = cfg()["start_with_windows"]
+    log(f"Settings saved: {upd}")
     update_config(upd)
     if upd.get("start_with_windows", before) != before:
         winsys.sync_autostart(upd["start_with_windows"])

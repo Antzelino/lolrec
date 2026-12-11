@@ -11,21 +11,23 @@ Exit codes tell the launcher what to do next (EXIT_*).
 """
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import threading
 import time
 import traceback
 
-from . import clips, proc, status, winsys
+from . import clips, diag, proc, status, winsys
 from .config import ROOT, load_config, update_config
-from .launcher import CHILD_LOCK, EXIT_QUIT, EXIT_RELAUNCH, EXIT_RESTART, LOG_FILE, FileLock
+from .launcher import CACHE, CHILD_LOCK, EXIT_QUIT, EXIT_RELAUNCH, EXIT_RESTART, LOG_FILE, FileLock
 from .util import log, test_desktop
 
 # Changes here are picked up by restarting the app; changes to these need the launcher itself restarted as well.
 LAUNCHER_FILES = {"launcher.py", "app.pyw"}
 CODE_CHECK = 1.0      # seconds between looks at the files (a few dozen file dates: next to nothing)
 CODE_SETTLE = 2.0     # wait until the files have stopped changing (an update or an edit touches several)
+RUNNING = CACHE / "running"     # there while the app runs: found at the start = the last run did not end properly
 
 
 def _code_files() -> dict:
@@ -177,6 +179,20 @@ class App:
         self.stop.set()
         if self.recorder:
             self.recorder.join(timeout=4)
+        RUNNING.unlink(missing_ok=True)
+
+    def save_report(self) -> None:
+        """The zip with logs and PC details that somebody with a problem sends."""
+        def work():
+            try:
+                path = diag.save_report()
+                log(f"Saved a support report: {path}")
+                status.notify("lolrec: logs saved", f"Send this file to whoever is helping you: {path.name}")
+                clips.reveal(path)
+            except Exception:
+                log("Could not save the support report:\n" + traceback.format_exc())
+                winsys.message_box(f"Could not make the file. You can send the log instead:\n{LOG_FILE}", "lolrec", 0x30)
+        threading.Thread(target=work, daemon=True, name="report").start()
 
     # ---------------------------------------------------------------- tray
 
@@ -187,6 +203,7 @@ class App:
                 SEPARATOR,
                 MenuItem("Start with Windows", self._toggle_autostart, checked=bool(load_config()["start_with_windows"])),
                 MenuItem("Open log", lambda: winsys.open_file(LOG_FILE)),
+                MenuItem("Save logs for support", self.save_report),
                 SEPARATOR,
                 MenuItem("Quit lolrec", self._ask_quit)]
 
@@ -207,6 +224,15 @@ class App:
     def run(self) -> int:
         log(f"lolrec started (process {os.getpid()}, Python {sys.version.split()[0]}).")
         cfg = load_config()
+        try:
+            if RUNNING.exists():
+                log(f"WARNING: the last run did not close properly (it started {RUNNING.read_text()}): lolrec was killed "
+                    "or crashed, or the PC lost power.")
+            RUNNING.parent.mkdir(parents=True, exist_ok=True)
+            RUNNING.write_text(time.strftime("%Y-%m-%d %H:%M:%S"))
+        except OSError:
+            pass
+        threading.Thread(target=diag.log_system, daemon=True, name="system-info").start()
         winsys.sync_autostart(cfg["start_with_windows"])
         status.set_recorder(True)
         if self._use_tray():
@@ -231,12 +257,16 @@ class App:
                 log("The tray icon could not be shown:\n" + traceback.format_exc())
                 self.tray = None
         self.finished.wait()
+        RUNNING.unlink(missing_ok=True)
         log("lolrec closed." if self.exit_code == EXIT_QUIT else "lolrec is restarting.")
         return self.exit_code or 0
 
 
 def main(argv=None) -> None:
     argv = sys.argv[1:] if argv is None else argv
+    diag.catch_crashes()
+    # warnings and errors of the libraries used (the web server) go into the same log, with the time
+    logging.basicConfig(stream=sys.stdout, level=logging.WARNING, format="%(asctime)s %(name)s %(levelname)s: %(message)s")
     lock = FileLock(CHILD_LOCK)
     if not lock.acquire():
         log("Waiting for the previous lolrec to finish...")
@@ -246,7 +276,7 @@ def main(argv=None) -> None:
     try:
         code = App(open_viewer="--open" in argv, welcome="--welcome" in argv).run()
     except BaseException:
-        traceback.print_exc()
+        log("lolrec failed:\n" + traceback.format_exc())
     finally:
         sys.stdout.flush() if sys.stdout else None
         sys.stderr.flush() if sys.stderr else None

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -231,6 +232,7 @@ def _run_job(job, cfg, src, game, start, end, name, quality, fps):
     try:
         with _ONE_AT_A_TIME:
             job["state"] = "running"
+            log(f"Making a clip of {game.get('id')}: {start:.1f}-{end:.1f} s, quality {quality}.")
             dur = end - start
             half_frame = 0.5 / fps if fps else 0.0
             ss = max(0.0, start - half_frame)
@@ -266,9 +268,11 @@ def _run_job(job, cfg, src, game, start, end, name, quality, fps):
             job["clip"] = meta
             job["progress"] = 1.0
             job["state"] = "done"
+            log(f"Clip made: {mp4.name} ({meta['bytes'] / 1e6:.1f} MB).")
     except Exception as e:
         job["state"] = "error"
         job["error"] = str(e)
+        log("Making the clip failed:\n" + traceback.format_exc().rstrip())
 
 
 def start_clip(cfg, game_id, start, end, name, quality) -> str:

@@ -83,6 +83,32 @@ def watching_replay():
     return None if unknown else False
 
 
+def league_processes() -> list:
+    """League's programs and anti-cheat that are running, for the log: ["League of Legends.exe (process 12, started 20:01:02)"].
+    Only names, process numbers and start times - never the command line."""
+    if psutil is None or _OFF:
+        return []
+    import time
+    out = []
+    for p in psutil.process_iter(["name"]):
+        try:
+            name = p.info.get("name") or ""
+            if name.lower() not in GAME_EXES | CLIENT_EXES and not name.lower().startswith(("riotclient", "vgc", "vgtray")):
+                continue
+            try:
+                since = f", started {time.strftime('%H:%M:%S', time.localtime(p.create_time()))}"
+            except Exception:
+                since = ""
+            out.append(f"{name} (process {p.pid}{since})")
+        except Exception:
+            continue
+    return out
+
+
+def game_processes() -> list:
+    return [p for p in league_processes() if p.lower().startswith("league of legends")]
+
+
 def client_running() -> bool:
     """The League client (or a game) is open, so a game may start soon."""
     return bool(names() & (CLIENT_EXES | GAME_EXES))

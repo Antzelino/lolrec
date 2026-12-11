@@ -59,6 +59,7 @@ SUITES = {
     "edge": "recorder",      # recorder edge cases: replays, game-mode filter, game never starts
     "api": "browser",        # viewer HTTP API, security guards, retention, icons, names
     "export": "recorder",    # clip export: no quality setting or size limit makes a clip much bigger than the recording
+    "diag": "recorder",      # the log says what happened (waiting, recording, crashes), and the zip somebody can send
     "logic": "recorder",     # multikills as the game counts them; config.json holds only your own choices
     "buttons": "browser",    # every button, measured in screen pixels: centred at all zoom steps, two heights
     "package": "recorder",   # build.py makes the portable lolrec.exe; it runs alone in an empty folder, records, clips, recovers (last: the build is heavy)

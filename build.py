@@ -15,6 +15,7 @@ import argparse
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -65,7 +66,10 @@ def main(argv=None) -> int:
     STAGE.mkdir(parents=True)
     shutil.copy2(ffmpeg, STAGE / "ffmpeg.exe")
     write_ico(STAGE / "lolrec.ico")
-    (STAGE / "lolrec.marker").write_text("lolrec")   # tells lolrec.exe which Temp folders are its own leftovers
+    # tells lolrec.exe which Temp folders are its own leftovers, and says in its log which build it is
+    commit = subprocess.run(["git", "describe", "--always", "--dirty"], cwd=HERE, capture_output=True, text=True)
+    (STAGE / "lolrec.marker").write_text(f"lolrec built {time.strftime('%Y-%m-%d %H:%M')}"
+                                         + (f", commit {commit.stdout.strip()}" if commit.returncode == 0 else ""))
 
     sep = ";"
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--noconsole",

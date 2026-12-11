@@ -29,6 +29,7 @@ import urllib.request
 from pathlib import Path
 
 from .config import DATA, FROZEN, ROOT
+from .util import scrub
 
 CACHE = DATA / "cache"
 LOCK = CACHE / "lolrec.lock"              # held by the supervisor: "lolrec is running"
@@ -37,7 +38,7 @@ STAMP = CACHE / "packages.ok"             # which requirements.txt the installed
 WELCOMED = CACHE / "welcomed"
 LOG_DIR = DATA / "logs"
 LOG_FILE = LOG_DIR / "lolrec.log"
-LOG_MAX = 2_000_000
+LOG_MAX = 5_000_000
 ENTRY = ROOT / "app.pyw"
 REQUIREMENTS = ROOT / "requirements.txt"
 
@@ -178,7 +179,7 @@ def ensure_packages(out=None) -> bool:
     missing = missing_packages()
     if missing:
         msg = "Installing the Python packages lolrec needs: " + ", ".join(missing)
-        print((time.strftime("[%H:%M:%S] ") if out else "") + msg, file=out or sys.stdout, flush=True)
+        print((time.strftime("%Y-%m-%d %H:%M:%S ") if out else "") + msg, file=out or sys.stdout, flush=True)
         test_pip = os.environ.get("LOLREC_TEST_PIP")   # tests: a stand-in that records the call
         cmd = ([sys.executable, test_pip] if test_pip else [console_python(), "-m", "pip"]) + \
               ["install", "--disable-pip-version-check", "-r", str(REQUIREMENTS)]
@@ -226,7 +227,7 @@ class Supervisor:
         self.log = None
 
     def say(self, msg: str) -> None:
-        self.log.write(time.strftime("[%H:%M:%S] ") + msg + "\n")
+        self.log.write(time.strftime("%Y-%m-%d %H:%M:%S ") + scrub(msg) + "\n")
         self.log.flush()
 
     def _open_log(self) -> None:
@@ -275,7 +276,8 @@ class Supervisor:
                 return 0
             crashes = crashes + 1 if time.monotonic() - started < 300 else 1
             wait = CRASH_WAITS[min(crashes, len(CRASH_WAITS)) - 1]
-            self.say(f"lolrec stopped unexpectedly (exit code {code}); starting it again in {wait} s "
+            self.say(f"lolrec stopped unexpectedly (exit code {code} = 0x{code & 0xFFFFFFFF:08X}, after "
+                     f"{time.monotonic() - started:.0f} s); starting it again in {wait} s "
                      "(or as soon as its code changes).")
             if crashes == 3:
                 self._alert("lolrec keeps stopping because of an error, so games may not be recorded. It keeps trying.\n\n"
@@ -376,7 +378,7 @@ def main(argv) -> int:
             try:
                 LOG_DIR.mkdir(parents=True, exist_ok=True)
                 with open(LOG_FILE, "a", encoding="utf-8") as f:
-                    f.write(text)
+                    f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + "lolrec could not start:\n" + scrub(text))
                 from .winsys import message_box
                 message_box(f"lolrec could not start:\n\n{text[-800:]}", "lolrec", 0x10)
             except Exception:

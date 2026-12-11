@@ -4,6 +4,7 @@ from __future__ import annotations
 import shutil
 import threading
 import time
+import traceback
 from pathlib import Path
 
 from . import proc, status
@@ -12,13 +13,22 @@ from .config import DATA, load_config
 from .liveclient import LiveClient
 from .session import Session
 from .storage import prune, upgrade_games
-from .util import log
+from .util import Changes, log, short_error
 
 # How often to look for League's game process (each look costs ~5 ms of CPU). Quick while the League client is open
 # (a game can start any moment), slow otherwise: the game cannot start without the client, so nothing is missed.
 SCAN_CLIENT_OPEN = 0.5
 SCAN_IDLE = 2.0
 CLIENT_CHECK = 5.0
+# "still here" lines in the log, so that a quiet stretch shows what lolrec was seeing (seconds)
+ALIVE_CLIENT_OPEN = 300.0
+ALIVE_IDLE = 1800.0
+STILL_WAITING = 30.0          # during a wait that should be short (loading screen, the last game closing)
+PAUSED = 15.0                 # a short wait that took this much longer: the PC slept, or lolrec was held up
+
+
+def processes() -> str:
+    return ", ".join(proc.league_processes()) or "none"
 
 
 class Stopped(Exception):
@@ -36,8 +46,8 @@ def keep_unfinished(library: Path) -> None:
                 log(f"A recording that was never saved is in {dest}.")
             else:
                 shutil.rmtree(d, ignore_errors=True)
-        except OSError:
-            pass
+        except OSError as e:
+            log(f"WARNING: could not move an unsaved recording in {d} ({e}).")
 
 
 class Watcher:
@@ -45,10 +55,15 @@ class Watcher:
         self.record_video = record_video
         self.once = once
         self.stop = stop or threading.Event()
+        self.changes = Changes()
 
     def _sleep(self, seconds: float) -> None:
+        before = time.time()
         if self.stop.wait(seconds):
             raise Stopped
+        took = time.time() - before
+        if took > seconds + PAUSED:
+            log(f"lolrec was paused for {took:.0f} s (the PC was asleep, or too busy to run it).")
 
     # ------------------------------------------------------------ waiting
 
@@ -57,16 +72,23 @@ class Watcher:
         or only the game *process* is up (loading screen; stats is None)."""
         use_proc = proc.available()   # recording always starts on the loading screen (needs psutil)
         last_scan = last_client = last_api = -1e9
+        last_alive = time.monotonic()
         client = False
+        api = "not asked yet"
         while True:
             now = time.monotonic()
             if use_proc and now - last_client >= CLIENT_CHECK:
                 last_client = now
                 client = proc.client_running()
+                self.changes("client", client, f"League client is {'open' if client else 'not open'}.")
+            if now - last_alive >= (ALIVE_CLIENT_OPEN if client else ALIVE_IDLE):
+                last_alive = now
+                log(f"Still waiting for a game. League programs: {processes()}. Game API: {api}.")
             # first the quick look at the processes (a few ms), then the API (a refused connection takes ~0.6 s)
             if use_proc and now - last_scan >= (SCAN_CLIENT_OPEN if client else SCAN_IDLE):
                 last_scan = now
                 if proc.game_running():
+                    log(f"League's game is running: {', '.join(proc.game_processes())}")
                     return None, True
             # The game's API is served by the game process: ask it often only while League is open.
             if not use_proc or client or now - last_api >= 5.0:
@@ -74,43 +96,69 @@ class Watcher:
                 try:
                     stats = lc.game_stats(timeout=0.6)
                     if isinstance(stats, dict) and "gameTime" in stats:
+                        log(f"The game API answers (game time {float(stats['gameTime']):.0f} s) although no game "
+                            f"process was seen. League programs: {processes()}.")
                         return stats, False
-                except Exception:
-                    pass
+                    api = f"unexpected answer {str(stats)[:200]}"
+                    self.changes("api", api, f"Game API: {api}")
+                except Exception as e:
+                    api = short_error(e)
+                    # (nothing listening is the normal state between games)
+                    if api != "no connection":
+                        self.changes("api", api, f"Game API: {api}")
             self._sleep(0.25)
 
     def _wait_for_api(self, cfg, lc):
         """Loading screen: wait for the game's API. Returns stats, or None if the game never starts."""
-        deadline = time.monotonic() + float(cfg["loading_timeout_seconds"])
+        start = last_alive = time.monotonic()
+        deadline = start + float(cfg["loading_timeout_seconds"])
         gone = 0
         last_check = 0.0
+        api = "not asked yet"
         while time.monotonic() < deadline:
             try:
                 stats = lc.game_stats(timeout=0.6)
                 if isinstance(stats, dict) and "gameTime" in stats:
+                    log(f"The game API answers after {time.monotonic() - start:.0f} s of loading screen.")
                     return stats
-            except Exception:
-                pass
+                api = f"unexpected answer {str(stats)[:200]}"
+            except Exception as e:
+                api = short_error(e)
             if time.monotonic() - last_check >= 1.0:
                 last_check = time.monotonic()
                 gone = 0 if proc.game_running() else gone + 1
                 if gone >= 4:
+                    log(f"The game process is gone (loading screen left). League programs: {processes()}.")
                     return None
+            if time.monotonic() - last_alive >= STILL_WAITING:
+                last_alive = time.monotonic()
+                log(f"Still on the loading screen after {last_alive - start:.0f} s. Game API: {api}. "
+                    f"League programs: {processes()}.")
             self._sleep(0.25)
+        log(f"The game API never answered in {time.monotonic() - start:.0f} s. Last: {api}.")
         return None
 
     def _wait_until_gone(self, lc, quiet=5.0):
         """Block until the game's API is down and its process has exited (so one game = one recording)."""
         gone_since = None
+        start = last_alive = time.monotonic()
+        log(f"Making sure the last game has closed. League programs: {processes()}.")
         while True:
-            busy = lc.reachable() or proc.game_running()
+            answers = lc.reachable()
+            running = proc.game_running()
             now = time.monotonic()
-            if busy:
+            if answers or running:
                 gone_since = None
             elif gone_since is None:
                 gone_since = now
             elif now - gone_since >= quiet:
+                log(f"The last game has closed (checked for {now - start:.0f} s).")
                 return
+            if (answers or running) and now - last_alive >= STILL_WAITING:
+                last_alive = now
+                log(f"Still waiting for the last game to close after {now - start:.0f} s - no new game can be recorded "
+                    f"until then. Game API answers: {answers}. Game process running: {running}. "
+                    f"League programs: {processes()}.")
             self._sleep(1.0)
 
     # ------------------------------------------------------------ recording
@@ -123,7 +171,7 @@ class Watcher:
     def _record_one(self, cfg, lc, stats, via_process: bool):
         replay = proc.watching_replay()     # a replay you are watching is not a game of yours: do not even film it
         if replay:
-            log("This is a replay - not recording it.")
+            log(f"This is a replay - not recording it. ({', '.join(proc.game_processes())})")
             return None
         if replay is None:
             log("(Could not check whether this is a replay: the game's command line cannot be read.)")
@@ -149,10 +197,12 @@ class Watcher:
             session.run(stats)
             return session
         except (Stopped, KeyboardInterrupt):
+            log("lolrec is stopping while a game is open.")
             if stats is None:   # still on the loading screen: nothing worth keeping
                 self._discard(cap, "lolrec was closed before the game started")
             raise
         except BaseException:   # a bug: never leave ffmpeg filming in the background (but delete nothing)
+            log("Recording this game failed:\n" + traceback.format_exc().rstrip())
             if cap is not None:
                 cap.abort()
             raise
@@ -167,7 +217,7 @@ class Watcher:
             if n:
                 log(f"Updated the event data of {n} older game(s).")
         except Exception:
-            pass
+            log("Could not update older games:\n" + traceback.format_exc().rstrip())
         if proc.psutil is None:
             log("Note: 'psutil' is not installed, so recording starts about 1 second into the game.")
         keep_unfinished(Path(cfg["library_dir"]))
