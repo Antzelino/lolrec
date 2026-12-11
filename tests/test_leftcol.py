@@ -60,7 +60,7 @@ with sync_playwright() as p:
     # --- chips order
     pg.click("#tabs [data-tab=games]")
     chips=pg.eval_on_selector_all("#chips .tog","e=>e.map(x=>x.textContent.replace(/[0-9\\s]+$/,'').trim())")
-    ok(chips==["My kills","My deaths","My assists"], f"filter order follows K/D/A: {chips}")
+    ok(chips==["Kills","Deaths","Assists"], f"filter order follows K/D/A: {chips}")
     # --- events minimum: exactly three rows, separator lines visible
     pg.click("#tgOthers"); pg.wait_for_timeout(200)
     drag(pg,"#evSplit",0,3000); hh=pg.evaluate("document.getElementById('evwrap').getBoundingClientRect().height")

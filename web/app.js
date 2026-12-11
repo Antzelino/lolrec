@@ -110,10 +110,10 @@ function markerIcons(m, size = 22) {
 /* ============================================================ state */
 // Marker types the viewer knows how to draw. Unknown types still work (grey, "mine" group, lane 2).
 const TYPE_META = {
-  multikill:       {label: "My multikills", color: "#e0a63c", lane: 0, group: "mine"},
-  kill:            {label: "My kills",      color: "#5cb676", lane: 1, group: "mine"},
-  death:           {label: "My deaths",     color: "#d4605a", lane: 2, group: "mine"},
-  assist:          {label: "My assists",    color: "#5aa5d2", lane: 2, group: "mine"},
+  kill:            {label: "Kills",         color: "#5cb676", lane: 1, group: "mine"},
+  multikill:       {label: "Multikills", color: "#e0a63c", lane: 0, group: "mine"},
+  death:           {label: "Deaths",        color: "#d4605a", lane: 2, group: "mine"},
+  assist:          {label: "Assists",       color: "#5aa5d2", lane: 2, group: "mine"},
   multikill_other: {label: "Others' multikills", color: "#9a8bd0", lane: 3, group: "others"},
   kill_other:      {label: "Others' kills", color: "#7a808c", lane: 3, group: "others"},
 };
@@ -307,10 +307,13 @@ function isVisible(m) {
 }
 function renderFilters() {
   const counts = {}; S.cur.markers.forEach(m => counts[m.type] = (counts[m.type] || 0) + 1);
-  const order = Object.keys(TYPE_META);   // multikills, kills, deaths, assists - the same order as K / D / A
+  const order = Object.keys(TYPE_META);   // kills (with multikills), deaths, assists - the same order as K / D / A
   const rank = t => { const i = order.indexOf(t); return i < 0 ? 99 : i; };
   const mine = Object.keys(counts).filter(t => meta(t).group !== "others").sort((a, b) => rank(a) - rank(b));
-  $("#chips").innerHTML = mine.map(t => `<button class="tog${prefs.hidden.includes(t) ? "" : " on"}" data-t="${esc(t)}" style="--c:${meta(t).color}">${label(`${esc(meta(t).label)} <small>${counts[t]}</small>`)}</button>`).join("")
+  const chip = t => `<button class="tog${prefs.hidden.includes(t) ? "" : " on"}" data-t="${esc(t)}" style="--c:${meta(t).color}">${label(`${esc(meta(t).label)} <small>${counts[t]}</small>`)}</button>`;
+  // kills and multikills are one split button: two halves, each switched on its own
+  const split = counts.kill && counts.multikill;
+  $("#chips").innerHTML = mine.map(t => !split ? chip(t) : t === "kill" ? `<span class="split">${chip("kill")}${chip("multikill")}</span>` : t === "multikill" ? "" : chip(t)).join("")
     || '<span class="sub">no markers in this game</span>';
   const others = Object.keys(counts).filter(t => meta(t).group === "others").reduce((n, t) => n + counts[t], 0);
   const tg = $("#tgOthers");
@@ -696,9 +699,9 @@ function tick() {
       const w = S.v1 - S.v0;
       if (g > S.v1 - 0.05 * w || g < S.v0) { S.v0 = g - 0.1 * w; S.v1 = S.v0 + w; clampView(); renderTimeline(); }
     }
-    const txt = `game ${fmtClock(g > -0.05 ? Math.max(0, g) : g, 2)}   video ${fmtClock(video.currentTime || 0, 2)}   ${fps().toFixed(fps() % 1 ? 2 : 0)} fps`;
+    const txt = `Game ${fmtClock(g > -0.05 ? Math.max(0, g) : g, 2)}   Video ${fmtClock(video.currentTime || 0, 2)}   ${fps().toFixed(fps() % 1 ? 2 : 0)} FPS`;
     if (txt !== lastClock) { lastClock = txt; $("#clock").textContent = txt; }
-  } else if (S.cur && lastClock !== "x") { lastClock = "x"; $("#clock").textContent = "no video - markers are shown on game time"; }
+  } else if (S.cur && lastClock !== "x") { lastClock = "x"; $("#clock").textContent = "No video - markers are shown on game time"; }
   requestAnimationFrame(tick);
 }
 

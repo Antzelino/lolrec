@@ -128,7 +128,7 @@ get a small symbol, and their names are readable (`SRU_Red.8.1` shows as *Red Br
 penta).
 
 **Filters**: your kills, multikills, deaths and assists are shown by default. One toggle, *Others' events*, adds everyone
-else's kills and multikills.
+else's kills and multikills. *Kills* and *Multikills* are one split button; each half switches on its own.
 
 **Settings > Startup**: *Start with Windows* (the same switch as in the tray menu).
 

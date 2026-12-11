@@ -34,7 +34,8 @@ with sync_playwright() as p:
     pg.wait_for_timeout(600); pg.screenshot(path=str(SHOTS / "ui_main.png"))
     _off = json.loads(next((PROJ / "library/games").glob("*KaiSa.json")).read_text(encoding="utf-8"))["video"]["offset"]
     ok(abs(V("v.currentTime") - _off) < 0.05, f"a game opens at game second 0, skipping the loading screen (video t={V('v.currentTime'):.2f}, offset {_off})")
-    ok("game 0:00" in pg.inner_text("#clock") or "game -" not in pg.inner_text("#clock"), "clock does not show negative game time: " + pg.inner_text("#clock"))
+    ok("Game 0:00" in pg.inner_text("#clock") or "Game -" not in pg.inner_text("#clock"), "clock does not show negative game time: " + pg.inner_text("#clock"))
+    ok(pg.evaluate("document.querySelector('.tlfoot').firstElementChild.id") == "clock", "the time readout sits at the left of the row with the zoom buttons")
     n_mine = len(pg.query_selector_all("#lanes .mk"))
     ok(n_mine == 9, f"default shows only my events (multikill+5 kills+2 deaths+assist = 9), got {n_mine}; chips={names}")
     ok(pg.is_visible("#tgOthers") and "Others" in pg.inner_text("#tgOthers"), "single 'Others' events' toggle exists")
@@ -42,8 +43,13 @@ with sync_playwright() as p:
     ok(n_all == 13, f"toggling Others on adds their 4 events (kills + double) -> 13, got {n_all}")
     pg.click("#tgOthers")
     ok(len(pg.query_selector_all("#lanes .mk")) == 9, "toggling Others off hides them again")
+    halves = pg.eval_on_selector_all("#chips .split .tog", "e => e.map(x => [x.dataset.t, getComputedStyle(x).borderRadius])")
+    ok(halves == [["kill", "3px 0px 0px 3px"], ["multikill", "0px 3px 3px 0px"]], f"kills + multikills are one split button, straight in the middle: {halves}")
+    pg.click("#chips .tog[data-t=multikill]")
+    ok(len(pg.query_selector_all("#lanes .mk")) == 8, "the multikill half switches off on its own")
+    pg.click("#chips .tog[data-t=multikill]")
     pg.click("#chips .tog[data-t=kill]")
-    ok(len(pg.query_selector_all("#lanes .mk")) == 4, "turning 'My kills' off hides the 5 kills")
+    ok(len(pg.query_selector_all("#lanes .mk")) == 4, "turning 'Kills' off hides the 5 kills")
     pg.click("#chips .tog[data-t=kill]")
 
     # ---------- 5: video offset (loading screen) => timeline starts at game second 0

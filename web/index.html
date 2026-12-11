@@ -62,7 +62,6 @@
     <button id="btnPlay" class="btn sm icbtn" title="Play / pause (Space)"><span class="swap"><span><svg class="bi" aria-hidden="true"><use href="#i-play"/></svg><span class="t">Play</span></span><span><svg class="bi" aria-hidden="true"><use href="#i-pause"/></svg><span class="t">Pause</span></span></span></button>
     <button id="btnMute" class="btn sm icbtn icon-only" title="Mute (M)" aria-label="Mute"><svg class="bi bi-lg" aria-hidden="true"><use href="#i-sound"/></svg><svg class="bi bi-lg" aria-hidden="true"><use href="#i-muted"/></svg></button>
     <input id="vol" type="range" min="0" max="1" step="0.01" title="Volume - drag, click or use the mouse wheel (only for this viewer; exported clips are not affected)">
-    <span id="clock" class="mono"></span>
   </div>
 
   <div id="filters" class="bar">
@@ -85,6 +84,7 @@
     </div>
     <div id="overview"><div id="ovlayer"></div><div id="ovclip" hidden></div><div id="ovwin"></div><div id="ovplay"></div></div>
     <div class="tlfoot">
+      <span id="clock" class="mono"></span>
       <span class="grow"></span>
       <button id="zout" class="btn sm icbtn icon-only" title="Zoom out" aria-label="Zoom out"><svg class="bi" aria-hidden="true"><use href="#i-minus"/></svg></button>
       <button id="zin" class="btn sm icbtn icon-only" title="Zoom in" aria-label="Zoom in"><svg class="bi" aria-hidden="true"><use href="#i-plus"/></svg></button>
