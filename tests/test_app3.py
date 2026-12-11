@@ -33,6 +33,7 @@ try:
     kill(pids[1])
     wait(lambda: not alive(pid5), 15, "the app to close after its launcher was killed")
     ok(status() is None, "the viewer is gone too")
+    ok(desktop().count("close-viewer") == 1, "quitting closed lolrec's window (the restarts before it did not)")
     again = start("--autostart")
     pid6 = app_up(not_pid=pid5)
     ok(desktop().count("open-viewer") == 1, "it can be started again (at Windows start-up: no browser)")

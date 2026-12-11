@@ -74,7 +74,7 @@ the taskbar to always see it): a dark tile with a gold ring. The dot in the midd
 recorded**; hover it to see what lolrec is doing.
 - **Click** it to open lolrec's window (if it is already open, it comes to the front).
 - **Right-click** for the menu: *Open lolrec*, what it is doing right now, *Start with Windows*, *Open log*, *Quit lolrec*.
-  Quitting during a game asks first, and saves the game as far as it was recorded.
+  Quitting also closes lolrec's window. Quitting during a game asks first, and saves the game as far as it was recorded.
 
 **Start lolrec.bat** (or `lolrec.exe`) starts lolrec if it isn't running, or just opens its window
 if it is - there is only ever one lolrec running. Closing the window does not stop lolrec: it keeps recording from the tray.

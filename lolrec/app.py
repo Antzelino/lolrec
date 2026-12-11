@@ -148,6 +148,8 @@ class App:
 
     def _shutdown(self) -> None:
         self.stop.set()
+        if self.exit_code == EXIT_QUIT:       # (a restart leaves the window: it reconnects by itself)
+            winsys.close_viewer()
         if self.recorder:
             self.recorder.join(timeout=150)   # a game being saved: moving the video can take a moment
         if self.server:

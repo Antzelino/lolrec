@@ -300,6 +300,51 @@ def app_window_command(url: str):
             "--disable-features=Translate,msEdgeShoppingUI", "--disable-sync"]
 
 
+def close_viewer() -> None:
+    """Quitting lolrec: close its window too, or it stays on screen with nothing behind it."""
+    if test_desktop("close-viewer", ""):
+        return
+    if not WINDOWS:
+        return
+    try:
+        close_app_windows()
+    except Exception as e:
+        log(f"Could not close lolrec's window ({e}).")
+
+
+def close_app_windows() -> int:
+    """Press the X of every window of the browser that uses lolrec's window profile - never your own Edge/Chrome or a
+    tab in it, which use other profiles. Returns how many there were."""
+    import ctypes
+    from ctypes import wintypes
+
+    import psutil
+    user32 = ctypes.windll.user32
+    mine = f"--user-data-dir={WINDOW_PROFILE}".lower()
+    ours, found = {}, []
+    proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def each(hwnd, _):
+        name = ctypes.create_unicode_buffer(64)
+        user32.GetClassNameW(hwnd, name, 64)
+        if name.value != "Chrome_WidgetWin_1" or not user32.IsWindowVisible(hwnd):   # (Edge's and Chrome's windows)
+            return True
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value not in ours:
+            try:
+                ours[pid.value] = any(a.lower() == mine for a in psutil.Process(pid.value).cmdline())
+            except psutil.Error:
+                ours[pid.value] = False
+        if ours[pid.value]:
+            found.append(hwnd)
+        return True
+    user32.EnumWindows(proto(each), 0)
+    for hwnd in found:
+        user32.PostMessageW(wintypes.HWND(hwnd), 0x0010, 0, 0)     # WM_CLOSE
+    return len(found)
+
+
 def open_viewer(url: str) -> None:
     """Show lolrec: bring its window to the front if it is open, else open it (a plain browser tab if this PC has no
     Edge or Chrome)."""

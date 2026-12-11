@@ -115,6 +115,22 @@ for pid in browser_pids():                           # (only if something went w
     except psutil.Error:
         pass
 
+# "Quit lolrec": the window is closed with it (found by its profile, so no other browser window is ever touched)
+p = subprocess.Popen(cmd + ["--window-position=-3000,100"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL)
+w = wait(lambda: [x for x in tree_windows() if x[1] == winsys.PAGE_TITLE], 25, "the window")
+ok(w, "the window is open again")
+if w:
+    n = winsys.close_app_windows()
+    ok(n >= 1, f"quitting finds lolrec's window ({n})")
+    gone = wait(lambda: not browser_pids(), 20, "exit")
+    ok(gone, f"...and closes it (still running: {sorted(browser_pids())})")
+for pid in browser_pids():
+    try:
+        psutil.Process(pid).kill()
+    except psutil.Error:
+        pass
+
 # "Browse..." in Settings: Windows' real folder window. It opens on the test folder, and its buttons are pressed for it
 # (the tests of the page only pretend to choose a folder).
 import threading                                      # noqa: E402
