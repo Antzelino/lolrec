@@ -128,30 +128,66 @@ Everything runs on the owner's **Windows 10 PC** (not a Linux sandbox). Always u
 starts (3.15 here); plain `python` on this PC is a different install (Microsoft Store 3.13).
 One-time setup: `py -m pip install -r requirements.txt -r requirements-dev.txt` then `py -m playwright install chromium`.
 
-    py tests/run_all.py            # all suites, ~25 s (~50 s right after a change in lolrec/; `package` builds the exe: ~45 s)
+    py tests/run_all.py            # everything, ~45 s and ~130 processor-seconds - REQUIRED before a change counts as done
+    py tests/run_all.py --changed  # only what your change can have broken: while working
     py tests/run_all.py ui layout  # just some (see --list)
+    py tests/run_all.py --fresh    # really everything, also the two heavy suites below even if nothing they depend on changed
 
-Note, before the next paragraph: `package` (builds and runs the exe) runs alone after the others (`LATE` in run_all.py).
-All suites run at the same time, each in its own "slot": a throw-away copy of the app in `tests/.work/proj<N>` with its own copy
-of the fake games, its own viewer and port (`LOLREC_TEST_SLOT`, see `tests/common.py`). The fake games are recorded by
-`make_library.py` (the real recorder, filming a generated picture, against a mock League API); the last good library is kept in
-`tests/.work/library` and reused while `lolrec/*.py` is unchanged (make_library still runs as a test). A fake Data Dragon server
-serves icons. Suites drive the viewer with Playwright; each suite's output is printed when it finishes (also `tests/.work/logs`).
-Suites run under load, so never assert right after an async UI action: wait for the condition (`wait_for_function`).
+**A change is not done until a full run has passed** (the owner's rule, Dec 2026). `--changed` and named suites are quick
+looks while working: the skipping can miss things (the `package` rule is hand-written; a Windows, Edge or GPU driver update
+reruns nothing; a suite that only sometimes fails stays "passed").
+**A normal run reuses two suites** (`reuse=True` in `SUITES`): `buttons` (~70 processor-seconds: real Edge, every button measured in
+pixels at five zoom steps) and `package` (~25: builds the exe), when everything they depend on is as it was when they last passed
+- the viewer's files and the library for `buttons`, `exe_inputs()` for `package`, plus the versions of Python, the packages,
+Windows (build), Edge and the graphics driver (`environment()`). Both are then said to be "not run again". `--fresh` runs them.
+**What `--changed` leaves out**: a suite whose files have not changed since it last passed. Which files it used is noted
+while it runs
+(`tests/trace/sitecustomize.py` -> `tests/.work/passed.json`), so there is no list to maintain; browser suites depend on the
+viewer's files and on what is *in* the fake library, `package` (builds and runs the exe) on its own rule (`exe_inputs` in
+`run_all.py`: startup/ffmpeg/recorder files and import lines, not the page or the library code).
+Suites run side by side, each suite (or part of one, `SUITES` in `run_all.py`) in its own "slot": a throw-away copy of the
+app in `tests/.work/proj<N>` with its own viewer and port (`LOLREC_TEST_SLOT`, see `tests/common.py`). The browser suites' fake
+games are made in a second by `tests/fixture.py` (the real `Session` and storage code on a fast clock, plus a test video);
+recording for real from the loading screen is `test_loading.py`. Because that video is a stand-in, two checks play what the
+recorder itself makes (keep them): `test_capture.py` in Edge (the real graphics-card encoder) and `test_app2.py` in the viewer
+page (a recording the app just saved). A fake Data Dragon serves icons. A passing suite prints one line, a failing one
+everything it printed (also `tests/.work/logs`; `-v` prints all).
+**Keep it cheap** (measured in processor-seconds of everything the suites start, not in seconds on the clock - a Windows job object
+adds that up exactly; the PC's own busy-ness, Defender scanning the files the tests create and so on are not in it). The runner starts the
+next suite only while the whole PC is under what it does without us plus a third (never pinned, the PC stays usable). Running more
+at once is no help and no priority tricks are used: **a test that fails because the PC is busy is a wrong test** (it asserts how
+fast the PC is) - fix it so it waits for the thing, never give it more of the PC. Where the processor goes: starting programs
+(Chromium ~3, Playwright's node ~1, the viewer ~1, per browser suite), real recordings, `buttons`' Edge. ffmpeg is the usual
+suspect: measure a change to how the fake picture is made with `psutil` on the ffmpeg process (a "fix" once made it 50 times dearer):
+- Never wait a fixed time where you can wait for the thing. In the viewer: `tests/web.py` (`watch(page)` before `goto`,
+  `settle(page)` after doing something, `until(page, js)` for one condition); elsewhere poll for the condition.
+- A fake game costs real seconds: make it only as long as the check needs.
+- A long suite: cut it into parts (the script gets the part's name as argument).
+- Never read every process's command line in a loop (psutil: about 1 s each time), and use a short connect time-out when
+  asking whether something is up (Windows takes 2 s to refuse a connection).
+- A suite with a fake League listens on its own port; the test config points at one where nothing listens.
+- A fake game ends when the recorder has been *shown* its end, not at a fixed time (`common.Ending`): a game that closes
+  one second after GameEnd fails whenever the recorder was a second late, which says nothing about lolrec. A game starts when
+  the recorder first asks about it (`test_package.py`) or once the first picture exists (`test_loading.py`, `test_session.py`).
+- Every wait is for the thing, with a generous limit (nothing is lost by it when the thing happens): `until()` defaults to 20 s,
+  a first picture 90 s. A speed limit in a check is only for telling "quick" from "waited out a 20 s / 60 s time-out".
+- Judge a recorder against what the test itself managed (the test window's own redraw rate in `test_capture.py`), not against a
+  number that only holds on an idle PC.
+- A test only ever ends processes it can show are its own (`apphelp.ours`): Windows reuses an ended program's number at
+  once, so a number from a log can be anybody's program by now.
 **Screenshots land in `tests/.work/shots` - open the relevant ones (Read tool) and look at them** after any visual change; a green
 test does not prove it looks right. When you fix or add something: add a check to the matching `tests/test_*.py` (or a new suite
-in `SUITES` in `run_all.py`; split a suite that grows much past ~15 s), reproduce the bug first when you can. Use `BASE` / `PROJ`
+in `SUITES` in `run_all.py`; cut a suite that grows much past ~10 s into parts), reproduce the bug first when you can. Use `BASE` / `PROJ`
 from `common.py`, never a fixed port or path. Do not run two copies at once (viewers on ports 29901 and up, mocks 29990-29996;
 run_all refuses to start if one is busy). A test script run by hand (`py tests/test_x.py`) uses slot 0: `tests/.work/proj`, port 8799.
 The owner's real lolrec may be running (port 8765) while you test; it restarts itself when you edit files - that is fine.
 Never start the real app from a test copy or a worktree without the test variables below (it would point the Windows
 start-up entry at that copy, and its config/cache/log would land in the real `%LOCALAPPDATA%\lolrec`): `common.py` sets `LOLREC_DATA` (= the slot's throw-away copy), `LOLREC_TEST_DESKTOP_LOG` (desktop actions ->
 a log file, no tray) and `LOLREC_TEST_NO_PROC` (never look at the real League processes) and `LOLREC_TEST_CAPTURE=fake` (the recorder films a generated
-picture, never this PC's screen) for everything tests start. Two suites open a small real window for a few seconds on purpose:
-`capture` (films a Tk test window with the real encoder and checks the video clock with a white flash; also plays two very quiet
-tones for ~3 s - one from the test process = "the game", one from an unrelated process - and checks that only the first is recorded,
-in step with the picture) and `window`
-(lolrec's app window, off to the side).
+picture, never this PC's screen) for everything tests start. Two suites open small real windows for a few seconds on purpose:
+`capture` (films Tk test windows with the real encoder and checks the video clock with a white flash; also plays two very quiet
+tones for ~2 s - one from the test process = "the game", one from an unrelated process - and checks that only the first is recorded,
+in step with the picture) and `window` (lolrec's app window, off to the side, and Windows' folder window).
 Tests must never touch the owner's real desktop or data: no paths outside `tests/.work` (on Windows `/proc/x` is just `C:\proc\x`),
 no recording of the real screen or game, and "Show in folder" / "Copy file" only write to `tests/.work/desktop<N>.log`
 while `LOLREC_TEST_DESKTOP_LOG` is set (run_all sets it for each test viewer).

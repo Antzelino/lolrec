@@ -3,6 +3,8 @@
 - config.json holds only what differs from the defaults, so better defaults reach people who did not choose otherwise."""
 import json
 import sys
+import threading
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -10,6 +12,7 @@ from common import PROJ, fresh_project
 
 fresh_project()
 from lolrec import analyzers, config           # noqa: E402
+from lolrec.util import read_json, write_json_atomic      # noqa: E402
 
 res = []
 
@@ -73,6 +76,45 @@ ok("max_games" not in read() and config.load_config()["clips_dir"] == str(PROJ /
 config.update_config({"clips_dir": str(PROJ / "my clips")})
 config.update_config({"library_dir": lib})
 ok(config.load_config()["clips_dir"] == str(PROJ / "my clips"), "a clips folder of your own stays put")
+
+# Windows refuses to replace a file while something has it open (lolrec itself reading it, an antivirus looking at it):
+# saving waits for that moment to pass
+for what, target, save in (("settings", path, lambda: config.update_config({"max_games": 7})),
+                           ("a game's record", PROJ / "record.json", lambda: write_json_atomic(PROJ / "record.json", {"n": 7}))):
+    target.write_text(target.read_text(encoding="utf-8") if target.exists() else "{}", encoding="utf-8")
+    held = open(target, encoding="utf-8")
+    threading.Timer(0.3, held.close).start()
+    try:
+        save()
+        saved = "7" in target.read_text(encoding="utf-8")
+    except OSError as e:
+        saved = repr(e)
+    ok(saved is True, f"{what}: saved although the file was open elsewhere at that moment ({saved})")
+config.update_config({"max_games": 0})
+
+# two requests of the viewer at once: one reads a record (or the settings) while another rewrites it. Windows says "access
+# denied" to either at the wrong instant, and a clip or a game then silently went missing from the list
+record = PROJ / "busy.json"
+write_json_atomic(record, {"n": 1})
+for what, write, read_back in (("records", lambda: write_json_atomic(record, {"n": 1}), lambda: read_json(record)),
+                               ("the settings", lambda: config.update_config({"max_games": 1}), config.load_config)):
+    trouble, until = [], time.monotonic() + 0.8
+
+    def keep_doing(action):
+        while time.monotonic() < until and not trouble:
+            try:
+                action()
+            except BaseException as e:      # (load_config ends the program for a half-written file: also trouble)
+                trouble.append(f"{type(e).__name__}: {e}"[:120])
+
+    threads = [threading.Thread(target=keep_doing, args=(action,)) for action in (write, write, read_back, read_back)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    ok(not trouble, f"{what} can be read and rewritten by several at once: {trouble[:1]}")
+ok(not list(PROJ.glob("busy.json*.tmp")) and not list(path.parent.glob("config.json*.tmp")), "no temporary files are left behind")
+config.update_config({"max_games": 0})
 
 # ---------------------------------------------------------------- is it a replay?
 from lolrec import proc                        # noqa: E402

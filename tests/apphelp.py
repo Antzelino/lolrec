@@ -61,7 +61,8 @@ def start(*args) -> subprocess.Popen:
 
 def status():
     try:
-        return requests.get(BASE + "/api/status", timeout=2).json()
+        # (0.25 s to connect: Windows takes 2 s to say that nothing listens, which made every "is it up yet?" that slow)
+        return requests.get(BASE + "/api/status", timeout=(0.25, 2)).json()
     except Exception:
         return None
 
@@ -72,7 +73,7 @@ def wait(cond, timeout, what):
         v = cond()
         if v:
             return v
-        time.sleep(0.2)
+        time.sleep(0.05)
     ok(False, f"timed out ({timeout} s) waiting for: {what}")
 
 
@@ -94,16 +95,26 @@ def touch(rel: str, extra: str = "\n") -> None:
         f.write(extra)
 
 
+def ours(p: psutil.Process) -> bool:
+    """Is it a lolrec of this test copy? The process numbers used here come from the log and outlive their programs, and
+    Windows soon gives an ended program's number to another one: anything of anybody's."""
+    return os.path.normcase(p.cwd()) == os.path.normcase(str(PROJ)) and any("app.pyw" in a for a in p.cmdline())
+
+
 def kill(pid) -> None:
     try:
-        psutil.Process(pid).kill()
+        p = psutil.Process(pid)
+        if ours(p):
+            p.kill()
     except psutil.Error:
         pass
 
 
 def alive(pid) -> bool:
+    """Is this lolrec of the test copy still running?"""
     try:
-        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+        p = psutil.Process(pid)
+        return p.status() != psutil.STATUS_ZOMBIE and ours(p)
     except psutil.Error:
         return False
 

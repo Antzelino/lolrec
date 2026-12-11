@@ -9,6 +9,7 @@ import requests
 import json, re, shutil, subprocess
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from web import settle, until, watch
 
 errors, results = [], []
 def ok(c, m):
@@ -16,7 +17,7 @@ def ok(c, m):
 
 with sync_playwright() as p:
     b = p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
-    pg = b.new_page(viewport={"width": 1500, "height": 1000})
+    pg = watch(b.new_page(viewport={"width": 1500, "height": 1000}))
     pg.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" and "Failed to load resource" not in m.text else None)
     def on_resp(r):
         if r.status >= 400 and not (r.status == 409 and r.url.endswith("/rename")) and not (r.url.endswith("/api/icon/champion/Brand") or (r.url.endswith("/api/settings") and r.status == 400)):
@@ -67,7 +68,7 @@ with sync_playwright() as p:
     pg.hover("#mlist2 .mrow:has-text('Penta Kill')"); pg.click("#mlist2 .mrow:has-text('Penta Kill') [data-cut]"); pg.wait_for_selector("#clipPanel:not([hidden])")
     pg.select_option("#cpQuality", "custom"); pg.fill("#cpCustom", "1"); pg.dispatch_event("#cpCustom", "change")
     pg.fill("#cpA", "0:03.000"); pg.dispatch_event("#cpA", "change"); pg.fill("#cpB", "7:30.000"); pg.dispatch_event("#cpB", "change")
-    pg.wait_for_timeout(200)
+    settle(pg)
     pg.screenshot(path=str(SHOTS / "ui_clip.png"))
     pg.click("#cpClose")
 
@@ -77,7 +78,7 @@ with sync_playwright() as p:
     # opening a clip: the game video stops behind it, and the clip has the same volume and mute (both ways)
     pg.evaluate("(() => { const v = document.getElementById('video'); v.volume = 0.3; v.muted = true; return v.play(); })()")
     pg.wait_for_function("!document.getElementById('video').paused")
-    pg.click("#clist .clipitem >> nth=0"); pg.wait_for_selector("#dlgClip[open]"); pg.wait_for_timeout(500)
+    pg.click("#clist .clipitem >> nth=0"); pg.wait_for_selector("#dlgClip[open]"); settle(pg)
     state = "(() => { const a = document.getElementById('video'), b = document.getElementById('dcVideo'); return [a.paused, b.volume, b.muted, a.volume, a.muted]; })()"
     s = pg.evaluate(state)
     ok(s[0], "the game video is paused while a clip is open")
@@ -130,7 +131,7 @@ with sync_playwright() as p:
     ok(bool(back) and back[0]["champion"] == "Zed" and back[0]["hasThumb"], "a restored clip comes back with its data and picture")
     requests.delete(BASE + "/api/clips/old style", headers={"X-LolRec": "1", "Origin": BASE})
     ok(pg.get_attribute("#dcVideo", "disablepictureinpicture") is not None, "no Picture-in-picture / Enhance buttons over a playing clip")
-    pg.click("#dcDelete"); pg.click("#askOk"); pg.wait_for_timeout(700)
+    pg.click("#dcDelete"); pg.click("#askOk"); until(pg, "document.querySelectorAll('#clist .clipitem').length === 1"); settle(pg)
     ok(len(pg.query_selector_all("#clist .clipitem")) == 1, "deleting a clip removes it")
     got = pg.evaluate("""(() => { const it = document.querySelector('#clist .clipitem'); const dt = new DataTransfer();
         it.dispatchEvent(new DragEvent('dragstart', {bubbles: true, dataTransfer: dt})); return [it.draggable, dt.getData('DownloadURL')]; })()""")

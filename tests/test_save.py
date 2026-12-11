@@ -27,7 +27,7 @@ def record_like_the_app():
     subprocess.run = lambda cmd, **kw: real_run([*cmd[:1], *(["-readrate", "1"] if "-map" in cmd else []), *cmd[1:]], **kw)
     cap = Capture({}, PROJ / "rec-pipe")
     cap.start()
-    assert cap.wait_for_picture(20), cap.problem
+    assert cap.wait_for_picture(90), cap.problem
     time.sleep(1.5)
     out = cap.stop()
     assert out, cap.problem
@@ -59,8 +59,7 @@ def main():
     # the picture ends by itself (a clean exit of ffmpeg) -> a new part, same timeline
     cap = capture.Capture({"record_audio": False}, PROJ / "rec-parts")
     cap.start()
-    check(cap.wait_for_picture(20), "recording started")
-    t0 = cap.rec_start
+    check(cap.wait_for_picture(90), "recording started")
     time.sleep(2)
     first = cap._vproc
     first.stdin.write("q")
@@ -70,21 +69,27 @@ def main():
         time.sleep(0.1)
     check(len(cap.parts) == 2, "the picture is started again after it ended")
     time.sleep(2)
-    check(cap.rec_start == t0 or abs(cap.rec_start - t0) < 0.3, "video second 0 stays the first part's")
-    length = time.monotonic() - t0
+    # (the estimate of when a part began only gets better, i.e. earlier, as ffmpeg reports on it: so compare the parts,
+    # not with what was first estimated, which on a busy PC can be noticeably late)
+    first_began, second_began = cap.parts[0][1], cap.parts[1][1]
+    check(cap.rec_start == first_began and second_began - cap.rec_start > 1,
+          f"video second 0 stays the first part's (the second began {second_began - cap.rec_start:.1f} s later)")
+    length = time.monotonic() - cap.rec_start
     video = cap.stop()
     check(video is not None, f"the parts are joined ({cap.problem})")
     d = probe(video)["duration"]
     check(abs(d - length) < 1.0, f"the video is as long as the recording ({d:.1f} s of {length:.1f} s)")
-    r = subprocess.run([capture.find_ffmpeg(), "-v", "error", "-nostdin", "-i", str(video), "-f", "null", "-"],
-                       capture_output=True, text=True)
+    # (with the file's own times: rounded to 30 a second, as ffmpeg does by default here, two pictures can land on the same
+    # tick where the second part begins between two ticks, and it complains about a video that is fine)
+    r = subprocess.run([capture.find_ffmpeg(), "-v", "error", "-nostdin", "-i", str(video), "-fps_mode", "passthrough",
+                        "-enc_time_base", "demux", "-f", "null", "-"], capture_output=True, text=True)
     check(r.returncode == 0 and not r.stderr.strip(), "the joined video decodes cleanly " + r.stderr[:300])
     check(sorted(f.name for f in (PROJ / "rec-parts").iterdir()) == ["video.mp4"], "the parts are removed")
 
     # joining fails -> nothing is deleted
     cap = capture.Capture({"record_audio": False}, PROJ / "rec-broken")
     cap.start()
-    check(cap.wait_for_picture(20), "recording started")
+    check(cap.wait_for_picture(90), "recording started")
     time.sleep(1)
 
     def broken(with_audio):

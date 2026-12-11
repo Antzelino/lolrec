@@ -4,22 +4,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import SHOTS, BASE, ffmpeg
 FFMPEG = ffmpeg()
 from playwright.sync_api import sync_playwright
+from web import settle, watch
 res=[]
 def ok(c,m): res.append(c); print(("PASS " if c else "FAIL ")+m)
 with sync_playwright() as p:
     b=p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
     for W,H in ((1500,1000),(1366,768),(1280,720)):
-        pg=b.new_page(viewport={"width":W,"height":H}); errs=[]; pg.on("pageerror",lambda e:errs.append(str(e)))
-        pg.goto(BASE + "/"); pg.wait_for_function("document.querySelectorAll('#mlist2 .mrow').length>5 && document.getElementById('video').readyState>=1"); pg.wait_for_timeout(300)
+        pg=watch(b.new_page(viewport={"width":W,"height":H})); errs=[]; pg.on("pageerror",lambda e:errs.append(str(e)))
+        pg.goto(BASE + "/"); pg.wait_for_function("document.querySelectorAll('#mlist2 .mrow').length>5 && document.getElementById('video').readyState>=1"); settle(pg)
         m=pg.evaluate("""(() => { const r=s=>document.querySelector(s).getBoundingClientRect(), mn=document.getElementById('main');
           return {scroll: mn.scrollHeight - mn.clientHeight, evBottom: r('#evwrap').bottom, evH: r('#evwrap').height, stageH: r('#stage').height, stageBottom: r('#stage').bottom, trTop: r('#transport').top, trBottom: r('#transport').bottom, fTop: r('#filters').top, win: innerHeight, vw: r('#video').width, vh: r('#video').height}; })()""")
         ok(m["scroll"]<=0 and m["evBottom"]<=m["win"]+0.5, f"{W}x{H}: nothing goes past the window (main overflow {m['scroll']}, events bottom {m['evBottom']:.0f}/{m['win']})")
         ok(m["evH"]>=100 and m["stageH"]>=150, f"{W}x{H}: video {m['stageH']:.0f}px high, events {m['evH']:.0f}px high")
         ok(abs(m["trTop"]-m["stageBottom"])<12 and m["trBottom"]<=m["fTop"], f"{W}x{H}: Play/Mute/volume sit directly under the video")
         pg.close()
-    pg=b.new_page(viewport={"width":1500,"height":1000}); pg.goto(BASE + "/"); pg.wait_for_function("document.getElementById('video').readyState>=1"); pg.wait_for_timeout(300)
+    pg=watch(b.new_page(viewport={"width":1500,"height":1000})); pg.goto(BASE + "/"); pg.wait_for_function("document.getElementById('video').readyState>=1"); settle(pg)
     w1=pg.evaluate("document.getElementById('btnMute').getBoundingClientRect().width"); x1=pg.evaluate("document.getElementById('vol').getBoundingClientRect().left")
-    pg.click("#btnMute"); pg.wait_for_timeout(100)
+    pg.click("#btnMute"); settle(pg)
     w2=pg.evaluate("document.getElementById('btnMute').getBoundingClientRect().width"); x2=pg.evaluate("document.getElementById('vol').getBoundingClientRect().left")
     h1=pg.evaluate("document.getElementById('btnMute').getBoundingClientRect().height"); hp=pg.evaluate("document.getElementById('btnPlay').getBoundingClientRect().height")
     ok(w1==w2 and x1==x2 and pg.get_attribute("#btnMute","aria-label")=="Unmute" and pg.inner_text("#btnMute").strip()=="" and abs(w1-h1)<0.5 and abs(h1-hp)<0.5,
@@ -33,15 +34,15 @@ with sync_playwright() as p:
     looks = pg.evaluate("""[...document.querySelectorAll('.icbtn svg.bi')].map(s => { const c = getComputedStyle(s);
                return c.backgroundColor + '|' + c.borderTopWidth; })""")
     ok(set(looks) == {"rgba(0, 0, 0, 0)|0px"}, f"button icons have no background or border of their own (they sit on the button's colour): {set(looks)}")
-    pg.evaluate("video.pause()"); pg.wait_for_timeout(100)
+    pg.evaluate("video.pause()"); settle(pg)
     pw1 = pg.evaluate("document.getElementById('btnPlay').getBoundingClientRect().width"); i1 = pg.evaluate(f"{ICON}('btnPlay')"); t1 = pg.inner_text("#btnPlay")
-    pg.click("#btnMute"); pg.wait_for_timeout(100); im = pg.evaluate(f"{ICON}('btnMute')")
+    pg.click("#btnMute"); settle(pg); im = pg.evaluate(f"{ICON}('btnMute')")
     pg.screenshot(path=str(SHOTS / "layout_icons_paused_muted.png"), clip=pg.locator("#transport").bounding_box())
     pg.click("#btnMute")
-    pg.evaluate("video.muted = true; video.play()"); pg.wait_for_timeout(300)
+    pg.evaluate("video.muted = true; video.play()"); settle(pg)
     pw2 = pg.evaluate("document.getElementById('btnPlay').getBoundingClientRect().width"); i2 = pg.evaluate(f"{ICON}('btnPlay')"); t2 = pg.inner_text("#btnPlay")
     pg.screenshot(path=str(SHOTS / "layout_icons_playing.png"), clip=pg.locator("#transport").bounding_box())
-    pg.evaluate("video.pause(); video.muted = false"); pg.wait_for_timeout(100)
+    pg.evaluate("video.pause(); video.muted = false"); settle(pg)
     ok(i1 == ["#i-play:12"] and t1 == "Play" and i2 == ["#i-pause:12"] and t2 == "Pause" and im == ["#i-muted:14"] and pw1 == pw2,
        f"icons follow the state (paused {i1} {t1!r}, playing {i2} {t2!r}, muted {im}) and Play/Pause keeps its width ({pw1}/{pw2})")
     pg.screenshot(path=str(SHOTS / "layout_icons_settings.png"), clip=pg.locator("#sidefoot").bounding_box())

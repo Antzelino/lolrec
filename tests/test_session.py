@@ -10,11 +10,13 @@ from pathlib import Path
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import PROJ, fresh_project
+from common import PROJ, Ending, fresh_project
 fresh_project()
 
-T0 = time.time() + 0.0  # game time 0 == server start
-API_DOWN_AT = 14.8       # GameEnd is at 14 s; 'Continue' is clicked at once, so the game closes within a second
+T0 = time.time()        # game time 0 (set again below, once the recorder is ready: see there)
+SPEED = 2.5              # the events below come this much faster than written
+# 'Continue' is clicked 0.8 s after the recorder was shown GameEnd (at 14 / SPEED): the game's API goes away then
+END = Ending(click=0.8)
 
 def names(n, champ, team):
     return {"riotIdGameName": n, "summonerName": f"{n}#EUW", "riotId": f"{n}#EUW", "championName": champ,
@@ -26,7 +28,7 @@ PLAYERS = [names("Tester", "Kai'Sa", "ORDER"), names("Ally1", "Ornn", "ORDER"), 
           [names(f"En{i}", c, "CHAOS") for i, c in zip(range(1, 6), ["Ahri", "Zed", "Lux", "Ashe", "Brand"])]
 
 def ev(i, t, name, **kw):
-    return {"EventID": i, "EventName": name, "EventTime": t, **kw}
+    return {"EventID": i, "EventName": name, "EventTime": round(t / SPEED, 2), **kw}
 
 EVENTS = [
     ev(0, 0.1, "GameStart"),
@@ -53,12 +55,13 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
         gt = time.time() - T0
-        if gt >= API_DOWN_AT:
+        if END.closed():
             self.send_response(503); self.end_headers(); return
         if self.path.endswith("/gamestats"):
             body = {"gameMode": "ARAM", "gameTime": gt, "mapName": "Map12", "mapNumber": 12}
         elif self.path.endswith("/eventdata"):
             body = {"Events": [e for e in EVENTS if e["EventTime"] <= gt]}
+            END.shown(body["Events"])
         elif self.path.endswith("/allgamedata"):
             body = {"activePlayer": {"summonerName": "Tester#EUW", "riotId": "Tester#EUW", "riotIdGameName": "Tester"},
                     "allPlayers": PLAYERS, "events": {"Events": []}, "gameData": {"gameMode": "ARAM", "gameTime": gt}}
@@ -80,11 +83,20 @@ cfg.update(library_dir=str(PROJ / "games"), live_client_url="http://127.0.0.1:29
            post_game_max_seconds=60, poll_interval=0.5)
 lc = LiveClient(cfg["live_client_url"])
 stats = lc.game_stats()
+import lolrec.status as status
+saving = []      # when the recorder began saving the game (it stops right after "Continue", or - if it missed that - after 20 s)
+status.subscribe(lambda kind, data: saving.append(time.time()) if kind == "state" and status.snapshot()["state"] == "saving" else None)
 cap = Capture(cfg, PROJ / "games" / ".recording" / "t1"); cap.start()
-assert cap.wait_for_picture(20), "the recorder produced no picture"
-S.Session(cfg, lc, cap).run(stats); _el = time.time() - T0 - 0.0
-print('session returned', round(_el, 1), 's after start; the game closed at', API_DOWN_AT)
-assert API_DOWN_AT - 0.5 <= _el <= API_DOWN_AT + 2.5, _el  # stops right after Continue, not 60 s later and not early
+assert cap.wait_for_picture(90), "the recorder produced no picture"
+# The game is a second old when the recorder joins it: the video begins 1 s after game second 0 (an offset of -1 s).
+# Its clock starts only now: how long the recorder took to get going (seconds, on a busy PC) must not decide how much
+# of the game is left to record.
+T0 = time.time() - (time.monotonic() - cap.rec_start) - 1.0     # (1 s before the video's first picture)
+S.Session(cfg, lc, cap).run(stats)
+assert END.shown_at and saving, "the recorder was never shown the end of the game"
+# stops right after Continue: not early, and not after waiting out the 20 s (contact lost) or 60 s (end screen)
+print(f"the game closed {END.closes_at - END.shown_at:.1f} s after the end was shown; the recorder began saving {saving[0] - END.closes_at:+.1f} s later")
+assert END.closes_at - 0.5 <= saving[0] <= END.closes_at + 12, saving[0] - END.closes_at
 
 # ---- verify
 g = json.loads(next((PROJ / "library/games").glob("*.json")).read_text(encoding="utf-8"))
@@ -104,7 +116,8 @@ assert types.count("death") == 1 and types.count("assist") == 1
 assert types.count("multikill_other") == 1  # En1 double
 assert abs(g["video"]["offset"] - (-(wall_start - T0))) < 0.5, (g["video"]["offset"], -(wall_start - T0))
 # (the game clock starts with this script; the recorder starts a little later, seconds later when the PC is busy)
-assert g["video"]["file"] == g["id"] + ".mp4" and (PROJ / "games" / g["video"]["file"]).is_file() and g["video"]["duration"] > API_DOWN_AT - 9, g["video"]
+assert g["video"]["file"] == g["id"] + ".mp4" and (PROJ / "games" / g["video"]["file"]).is_file(), g["video"]
+assert g["video"]["duration"] > END.closes_at - wall_start - 0.7, (g["video"], END.closes_at - wall_start)
 assert not (PROJ / "games" / ".recording" / "t1").exists(), "the recorder's working folder is cleaned up"
 assert g["result"] == "Win", g["result"]
 mine = g["players"][g["me"]["index"]]["scores"]

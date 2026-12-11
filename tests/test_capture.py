@@ -1,22 +1,33 @@
-"""The built-in recorder for real: it films an actual window on this PC (a small test window that appears for ~15 s in the
-bottom-right corner of the screen), with the real encoder and, if this PC has speakers, the real sound capture.
+"""The built-in recorder for real: it films an actual window on this PC (small test windows that appear for a few seconds
+in the bottom-right corner of the screen), with the real encoder and, if this PC has speakers, the real sound capture.
 Checks the picture, the size, the colour tags, the sound, that the video's clock matches the computer's clock (a white
 flash at a known moment must show up at the right time in the file) and that the recording survives the window closing.
+
+Parts, so that run_all can run them side by side (each has its own window and recorder):
+    py test_capture.py video     # a normal recording: picture, size, colours, clock, no stutter
+    py test_capture.py sound     # only the game's own sound, in step with the picture
+    py test_capture.py edges     # no sound source, the window changing and closing, a window that never appears
 
 Skipped (counts as passed) on a PC without a desktop / without ffmpeg's window capture."""
 import os
 os.environ["LOLREC_TEST_CAPTURE"] = "real"      # not the generated picture that the other suites film (set before common)
 import ctypes
 import ctypes.wintypes as wt
+import io
+import math
 import re
+import struct
 import subprocess
 import sys
+import threading
 import time
+import wave
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import PROJ, fresh_project
 
+PARTS = sys.argv[1:] or ["video", "sound", "edges"]
 fresh_project()
 from lolrec import capture                                    # noqa: E402  (the copy in PROJ)
 from lolrec.ffmpegutil import find_ffmpeg, probe              # noqa: E402
@@ -42,80 +53,59 @@ try:
 except Exception:
     pass
 import tkinter as tk                                          # noqa: E402
+import winsound                                               # noqa: E402
 
-root = tk.Tk()
-root.title("lolrec capture test (this window closes by itself)")
 W, H = 640, 360
-root.geometry(f"{W}x{H}+{root.winfo_screenwidth() - W - 40}+{root.winfo_screenheight() - H - 100}")
-canvas = tk.Canvas(root, width=W, height=H, bg="black", highlightthickness=0)
-canvas.pack()
-box = canvas.create_rectangle(0, 140, 60, 200, fill="#ffcc00")
-root.update()
-hwnd = ctypes.windll.user32.GetParent(root.winfo_id()) or root.winfo_id()
-rect = wt.RECT()
-ctypes.windll.user32.GetClientRect(hwnd, ctypes.byref(rect))
-state = {"x": 0, "dx": 6}
-
-
-def pump(seconds, flash_at=None, t_start=None, out=None):
-    """Keep the window alive and moving (frames only arrive from a window that changes) for `seconds`."""
-    end = time.monotonic() + seconds
-    flashed = False
-    while time.monotonic() < end:
-        state["x"] += state["dx"]
-        if not 0 <= state["x"] <= W - 60:
-            state["dx"] = -state["dx"]
-        canvas.coords(box, state["x"], 140, state["x"] + 60, 200)
-        if flash_at is not None and not flashed and time.monotonic() - t_start >= flash_at:
-            canvas.configure(bg="white")
-            root.update()
-            out["flash"] = time.monotonic()
-            flashed = True
-        root.update()
-        time.sleep(0.008)
-
-
 cfg = {"video_fps": 30, "video_height": 1080, "video_bitrate_mbps": 10, "loading_timeout_seconds": 20, "record_audio": True}
 enc_file = PROJ / "cache" / "encoder.txt"
-win = (hwnd, rect.right, rect.bottom)
 
-# ---- 1. a normal recording, with a flash at a known time
-cap = capture.Capture(cfg, PROJ / "rec1", finder=lambda: win, encoder_file=enc_file)
-t0 = time.monotonic()
-cap.start()
-got = False
-while time.monotonic() - t0 < 15 and not got:
-    root.update()
-    got = cap.wait_for_picture(0.05)
-ok(got, f"the first picture arrived after {time.monotonic() - t0:.1f} s")
-flash = {}
-pump(5.0, flash_at=2.5, t_start=time.monotonic(), out=flash)
-out = cap.stop()
-ok(out is not None and out.name == "video.mp4" and cap.problem is None, f"the finished video: {out} (problem: {cap.problem})")
-info = probe(out)
-ok((info["width"], info["height"]) == (rect.right // 2 * 2, rect.bottom // 2 * 2), f"the picture has the window's size: {info.get('width')}x{info.get('height')} (window {rect.right}x{rect.bottom})")
-ok(abs(info["fps"] - 30) < 1, f"constant 30 fps: {info['fps']}")
-ok(4.5 < info["duration"] < 8.5, f"duration {info['duration']:.1f} s for about 5-6 s of recording")
-ok(enc_file.exists() and enc_file.read_text().strip() in capture.ENCODERS, f"the encoder that worked is remembered: {enc_file.read_text().strip()}")
-meta = subprocess.run([ff, "-hide_banner", "-i", str(out)], capture_output=True, text=True).stderr
-ok("smpte170m" in meta and "tv" in meta and "gbr" not in meta, "the colours are tagged so browsers read them right (BT.601, limited range)")
-ok("h264" in meta, "H.264, which every browser plays")
-has_audio = "Audio: aac" in meta
-ok(has_audio and cap.audio_problem is None, f"the game's sound is recorded too (AAC), even while it is silent (problem: {cap.audio_problem})")
-# the clock: the first white frame must be where the computer's clock says it should be
-exp = flash["flash"] - cap.rec_start
-p = subprocess.run([full_ffmpeg(), "-hide_banner", "-i", str(out), "-map", "0:v", "-vf", "signalstats,metadata=print:key=lavfi.signalstats.YAVG",
-                    "-f", "null", "-"], capture_output=True, text=True)
-pts, last = None, None
-for ln in p.stderr.splitlines():
-    m = re.search(r"pts_time:([\d.]+)", ln)
-    if m:
-        last = float(m[1])
-    m = re.search(r"YAVG=([\d.]+)", ln)
-    if m and float(m[1]) > 128 and pts is None:
-        pts = last
-ok(pts is not None and abs(pts - exp) < 0.25, f"the flash is in the video at {pts} s; the clock says {exp:.2f} s")
-ok(not (PROJ / "rec1" / "video.mkv").exists() and not (PROJ / "rec1" / "audio.mka").exists(), "temporary files are cleaned up")
+
+class Window:
+    """The test window that gets filmed: a box that never stands still."""
+
+    def __init__(self, place: int):
+        self.root = tk.Tk()
+        self.root.title("lolrec capture test (this window closes by itself)")
+        x = max(0, self.root.winfo_screenwidth() - (W + 40) * (place + 1))
+        self.root.geometry(f"{W}x{H}+{x}+{self.root.winfo_screenheight() - H - 100}")
+        self.canvas = tk.Canvas(self.root, width=W, height=H, bg="black", highlightthickness=0)
+        self.canvas.pack()
+        self.box = self.canvas.create_rectangle(0, 140, 60, 200, fill="#ffcc00")
+        self.root.update()
+        hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id()) or self.root.winfo_id()
+        rect = wt.RECT()
+        ctypes.windll.user32.GetClientRect(hwnd, ctypes.byref(rect))
+        self.win = (hwnd, rect.right, rect.bottom)
+        self.x, self.dx = 0, 6
+        self.drawn = []       # when each new picture was put up
+
+    def pump(self, seconds, flash_at=None, out=None):
+        """Keep the window alive and moving (frames only arrive from a window that changes) for `seconds`."""
+        start = time.monotonic()
+        flashed = False
+        while time.monotonic() - start < seconds:
+            self.x += self.dx
+            if not 0 <= self.x <= W - 60:
+                self.dx = -self.dx
+            self.canvas.coords(self.box, self.x, 140, self.x + 60, 200)
+            if flash_at is not None and not flashed and time.monotonic() - start >= flash_at:
+                self.canvas.configure(bg="white")
+                self.root.update()
+                out["flash"] = time.monotonic()
+                flashed = True
+            self.root.update()
+            self.drawn.append(time.monotonic())
+            time.sleep(0.008)
+
+    def record(self, folder, finder=None, config=cfg):
+        """Start filming this window and wait for the first picture."""
+        cap = capture.Capture(config, PROJ / folder, finder=finder or (lambda: self.win), encoder_file=enc_file)
+        t0 = time.monotonic()
+        cap.start()
+        while not cap.wait_for_picture(0.02) and time.monotonic() - t0 < 15:
+            self.root.update()
+        cap.first_after = time.monotonic() - t0
+        return cap
 
 
 def new_pictures(video, since=0.0):
@@ -126,20 +116,86 @@ def new_pictures(video, since=0.0):
     return (len(t) - 1) / (t[-1] - t[0]) if len(t) > 1 and t[-1] > t[0] else 0.0
 
 
-rate = new_pictures(out, 1.0)
-ok(rate > 25, f"no stutter: {rate:.1f} new pictures a second at 30 fps")
+def has_sound(video) -> bool:
+    return "Audio:" in subprocess.run([ff, "-hide_banner", "-i", str(video)], capture_output=True, text=True).stderr
 
-# ---- 1b. the sound: only the game's own. This test process is "the game" and plays 440 Hz (very quietly); another program
+
+# ---- a normal recording, with a flash at a known time
+if "video" in PARTS:
+    w = Window(0)
+    cap = w.record("rec1")
+    ok(cap.wait_for_picture(0), f"the first picture arrived after {cap.first_after:.1f} s")
+    # Let the recording get going before measuring it: started on a busy PC, ffmpeg begins behind and fills the first
+    # moments with repeated pictures. (A recorder that stutters keeps adding repeats, and is measured after 4 s anyway.)
+    t, repeats, since = time.monotonic(), None, time.monotonic()
+    while time.monotonic() - t < 4 and not (repeats is not None and time.monotonic() - since > 0.6):
+        w.pump(0.1)
+        now = cap._progress.get("dup_frames")
+        if now != repeats:
+            repeats, since = now, time.monotonic()
+    going = time.monotonic() - cap.rec_start     # video time from which the recording is judged
+    flash = {}
+    w.pump(2.4, flash_at=1.2, out=flash)
+    recorded = time.monotonic() - cap.rec_start
+    out = cap.stop()
+    w.root.destroy()
+    ok(out is not None and out.name == "video.mp4" and cap.problem is None, f"the finished video: {out} (problem: {cap.problem})")
+    info = probe(out)
+    ok((info["width"], info["height"]) == (w.win[1] // 2 * 2, w.win[2] // 2 * 2), f"the picture has the window's size: {info.get('width')}x{info.get('height')} (window {w.win[1]}x{w.win[2]})")
+    ok(abs(info["fps"] - 30) < 1, f"constant 30 fps: {info['fps']}")
+    ok(abs(info["duration"] - recorded) < 0.75, f"duration {info['duration']:.1f} s for {recorded:.1f} s of recording")
+    ok(enc_file.exists() and enc_file.read_text().strip() in capture.ENCODERS, f"the encoder that worked is remembered: {enc_file.read_text().strip()}")
+    meta = subprocess.run([ff, "-hide_banner", "-i", str(out)], capture_output=True, text=True).stderr
+    ok("smpte170m" in meta and "tv" in meta and "gbr" not in meta, "the colours are tagged so browsers read them right (BT.601, limited range)")
+    ok("h264" in meta, "H.264, which every browser plays")
+    has_audio = "Audio: aac" in meta
+    ok(has_audio and cap.audio_problem is None, f"the game's sound is recorded too (AAC), even while it is silent (problem: {cap.audio_problem})")
+    # the clock: the first white frame must be where the computer's clock says it should be
+    exp = flash["flash"] - cap.rec_start
+    p = subprocess.run([full_ffmpeg(), "-hide_banner", "-i", str(out), "-map", "0:v", "-vf", "signalstats,metadata=print:key=lavfi.signalstats.YAVG",
+                        "-f", "null", "-"], capture_output=True, text=True)
+    pts, last = None, None
+    for ln in p.stderr.splitlines():
+        m = re.search(r"pts_time:([\d.]+)", ln)
+        if m:
+            last = float(m[1])
+        m = re.search(r"YAVG=([\d.]+)", ln)
+        if m and float(m[1]) > 128 and pts is None:
+            pts = last
+    ok(pts is not None and abs(pts - exp) < 0.25, f"the flash is in the video at {pts} s; the clock says {exp:.2f} s")
+    ok(not (PROJ / "rec1" / "video.mkv").exists() and not (PROJ / "rec1" / "audio.mka").exists(), "temporary files are cleaned up")
+    rate = new_pictures(out, going)
+    gaps = sorted(b - a for a, b in zip(w.drawn, w.drawn[1:]))
+    window = f"the window itself: {len(gaps) / sum(gaps):.0f} a second, longest gap {gaps[-1] * 1000:.0f} ms"
+    # (a recording cannot show more new pictures than the test window draws: when the PC is busy the window draws less, and
+    # that is the PC's, not the recorder's. What the recorder must do is keep up with what is drawn.)
+    ok(rate > min(25, 0.8 * len(gaps) / sum(gaps)), f"no stutter: {rate:.1f} new pictures a second at 30 fps ({window})")
+    # and a browser can play what the graphics card made: Edge, which lolrec's own window is made of. The picture is dark
+    # just before the flash and white just after it, so jumping lands where it should.
+    import base64
+    from playwright.sync_api import sync_playwright
+    from web import play
+    with sync_playwright() as p:
+        b = p.chromium.launch(channel="msedge")
+        pg = b.new_page()
+        pg.evaluate("""b64 => { const v = document.createElement('video'); v.preload = 'auto'; document.body.append(v);
+            v.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], {type: 'video/mp4'})); }""",
+                    base64.b64encode(out.read_bytes()).decode())
+        white = pts if pts is not None else exp
+        got = play(pg, "video", [white - 0.2, white + 0.2])
+        b.close()
+    ok(not got.get("error") and (got["width"], got["height"]) == (info["width"], info["height"]) and got["light"][0] < 60
+       and got["light"][1] > 200 and got["played"] > 0.2, f"Edge plays it and can jump in it: {got}")
+
+
+# ---- the sound: only the game's own. This test process is "the game" and plays 440 Hz (very quietly); another program
 # that has nothing to do with it plays 1000 Hz at the same time, and must not be in the recording.
-import io, math, struct, threading, wave, winsound
-
-
 def tone(freq, secs, amp=0.08):
     n = int(44100 * secs)
     b = io.BytesIO()
-    w = wave.open(b, "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)
-    w.writeframes(b"".join(struct.pack("<h", int(amp * 32767 * math.sin(2 * math.pi * freq * i / 44100))) for i in range(n)))
-    w.close()
+    wv = wave.open(b, "wb"); wv.setnchannels(1); wv.setsampwidth(2); wv.setframerate(44100)
+    wv.writeframes(b"".join(struct.pack("<h", int(amp * 32767 * math.sin(2 * math.pi * freq * i / 44100))) for i in range(n)))
+    wv.close()
     return b.getvalue()
 
 
@@ -151,81 +207,94 @@ def strength(samples, rate, f):                 # how much of the frequency f is
     return math.sqrt(max(0.0, s1 * s1 + s2 * s2 - k * s1 * s2)) / max(1, len(samples))
 
 
-other_tone = PROJ / "other_tone.py"      # the "other program": plays 1000 Hz for 3 s
-other_tone.write_text(
-    "import io, math, struct, wave, winsound\n"
-    "n = 44100 * 3\n"
-    "b = io.BytesIO()\n"
-    "w = wave.open(b, 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)\n"
-    "w.writeframes(b''.join(struct.pack('<h', int(0.08 * 32767 * math.sin(2 * math.pi * 1000 * i / 44100))) for i in range(n)))\n"
-    "w.close()\n"
-    "winsound.PlaySound(b.getvalue(), winsound.SND_MEMORY)\n", encoding="utf-8")
-cap4 = capture.Capture(cfg, PROJ / "rec4", finder=lambda: win, encoder_file=enc_file)
-cap4.start()
-t0 = time.monotonic()
-while time.monotonic() - t0 < 15 and not cap4.wait_for_picture(0.05):
-    root.update()
-# a program started through Windows' own process creation is not a child of this one (a child would count as part of the game)
-subprocess.run(["powershell", "-NoProfile", "-Command",
-                f"Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{CommandLine='\"{sys.executable}\" \"{other_tone}\"'}} | Out-Null"],
-               capture_output=True)
-wave440 = tone(440, 3.0)
-t_tone = time.monotonic()
-threading.Thread(target=lambda: winsound.PlaySound(wave440, winsound.SND_MEMORY), daemon=True).start()
-pump(3.6)
-out4 = cap4.stop()
-raw = subprocess.run([full_ffmpeg(), "-v", "error", "-i", str(out4), "-map", "0:a", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
-                     capture_output=True).stdout
-pcm = struct.unpack("<%dh" % (len(raw) // 2), raw)
-mine, theirs = strength(pcm, 8000, 440), strength(pcm, 8000, 1000)
-ok(cap4.audio_problem is None and mine > 50, f"the game's own sound is in the recording (440 Hz strength {mine:.0f})")
-# the sound is in step with the picture: its first moment is where the computer's clock says it started
-peak = max(abs(x) for x in pcm)
-onset = next((i / 8000 for i in range(0, len(pcm) - 80, 80) if max(abs(x) for x in pcm[i:i + 80]) > peak * 0.2), None)
-exp_onset = t_tone - cap4.rec_start
-ok(onset is not None and abs(onset - exp_onset) < 0.3, f"the sound is in step with the picture: starts at {onset} s, the clock says {exp_onset:.2f} s")
-ok(theirs < mine * 0.05, f"another program's sound is not (1000 Hz strength {theirs:.1f})")
+if "sound" in PARTS:
+    w = Window(1)
+    playing = PROJ / "other_tone.playing"
+    other_tone = PROJ / "other_tone.py"      # the "other program": plays 1000 Hz, and says when it starts
+    other_tone.write_text(
+        "import io, math, struct, wave, winsound\n"
+        "n = int(44100 * 2.5)\n"
+        "b = io.BytesIO()\n"
+        "w = wave.open(b, 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)\n"
+        "w.writeframes(b''.join(struct.pack('<h', int(0.08 * 32767 * math.sin(2 * math.pi * 1000 * i / 44100))) for i in range(n)))\n"
+        "w.close()\n"
+        f"open({str(playing)!r}, 'w').close()\n"
+        "winsound.PlaySound(b.getvalue(), winsound.SND_MEMORY)\n", encoding="utf-8")
+    cap4 = w.record("rec4")
+    # a program started through Windows' own process creation is not a child of this one (a child would count as part of the game)
+    subprocess.run(["powershell", "-NoProfile", "-Command",
+                    f"Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{CommandLine='\"{sys.executable}\" \"{other_tone}\"'}} | Out-Null"],
+                   capture_output=True)
+    t0 = time.monotonic()
+    while not playing.exists() and time.monotonic() - t0 < 10:
+        w.pump(0.05)
+    ok(playing.exists(), "the other program is playing its sound")
+    TONE = 1.2
+    wave440 = tone(440, TONE)
+    played = []      # when PlaySound was done (it returns when the sound has been played)
+    player = threading.Thread(target=lambda: (winsound.PlaySound(wave440, winsound.SND_MEMORY), played.append(time.monotonic())), daemon=True)
+    t_tone = time.monotonic()
+    player.start()
+    w.pump(1.6)
+    while not played and time.monotonic() - t_tone < 10:
+        w.pump(0.05)
+    out4 = cap4.stop()
+    w.root.destroy()
+    raw = subprocess.run([full_ffmpeg(), "-v", "error", "-i", str(out4), "-map", "0:a", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
+                         capture_output=True).stdout
+    pcm = struct.unpack("<%dh" % (len(raw) // 2), raw)
+    mine, theirs = strength(pcm, 8000, 440), strength(pcm, 8000, 1000)
+    ok(cap4.audio_problem is None and mine > 50, f"the game's own sound is in the recording (440 Hz strength {mine:.0f})")
+    # the sound is in step with the picture: its first moment is where the computer's clock says it started
+    peak = max(abs(x) for x in pcm)
+    onset = next((i / 8000 for i in range(0, len(pcm) - 80, 80) if max(abs(x) for x in pcm[i:i + 80]) > peak * 0.2), None)
+    # it began somewhere between being asked for and (done - its length): on a busy PC those are noticeably apart
+    earliest = t_tone - cap4.rec_start
+    latest = max(earliest, (played[0] - TONE if played else t_tone) - cap4.rec_start)
+    ok(onset is not None and earliest - 0.3 < onset < latest + 0.3,
+       f"the sound is in step with the picture: starts at {onset} s, the clock says {earliest:.2f} to {latest:.2f} s")
+    ok(theirs < mine * 0.05, f"another program's sound is not (1000 Hz strength {theirs:.1f})")
 
-# a game that is gone: no sound, a reason, and the picture is still recorded
-real_pid = capture.window_pid
-capture.window_pid = lambda h: 999999
-cap5 = capture.Capture(cfg, PROJ / "rec5", finder=lambda: win, encoder_file=enc_file)
-cap5.start()
-t0 = time.monotonic()
-while time.monotonic() - t0 < 15 and not cap5.wait_for_picture(0.05):
-    root.update()
-pump(1.5)
-out5 = cap5.stop()
-capture.window_pid = real_pid
-ok(out5 is not None and cap5.audio_problem and "not running" in cap5.audio_problem and "Audio:" not in
-   subprocess.run([ff, "-hide_banner", "-i", str(out5)], capture_output=True, text=True).stderr,
-   f"no game process -> a video without sound and the reason: {cap5.audio_problem}")
 
-# ---- 2. the window closes in the middle of the recording (the game was closed): what was recorded is kept
-cap2 = capture.Capture(cfg, PROJ / "rec2", finder=lambda: win, encoder_file=enc_file)
-cap2.start()
-t0 = time.monotonic()
-while time.monotonic() - t0 < 15 and not cap2.wait_for_picture(0.05):
-    root.update()
-pump(1.5)
-root.geometry(f"{W + 160}x{H + 90}")     # the window changes size in the middle of the recording
-pump(2.0)
-root.destroy()                       # the window is gone while ffmpeg still films it
-time.sleep(1.5)
-t = time.monotonic()
-out2 = cap2.stop()
-info2 = probe(out2) if out2 else {}
-ok(out2 is not None and info2.get("duration", 0) > 2.5 and time.monotonic() - t < 20,
-   f"closing the window does not lose the recording: {info2.get('duration')} s saved, stopped in {time.monotonic() - t:.1f} s")
-rate = new_pictures(out2, 2.5)     # (after the change; the sound runs on a little after the window is gone)
-ok(rate > 20, f"the picture goes on after the window changed size: {rate:.1f} new pictures a second")
+if "edges" in PARTS:
+    w = Window(2)
+    # a game that is gone: no sound, a reason, and the picture is still recorded
+    real_pid = capture.window_pid
+    capture.window_pid = lambda h: 999999
+    cap5 = w.record("rec5")
+    w.pump(0.8)
+    out5 = cap5.stop()
+    capture.window_pid = real_pid
+    ok(out5 is not None and cap5.audio_problem and "not running" in cap5.audio_problem and not has_sound(out5),
+       f"no game process -> a video without sound and the reason: {cap5.audio_problem}")
 
-# ---- 3. a window that never appears: nothing is saved, and the reason is told
-cap3 = capture.Capture(dict(cfg, loading_timeout_seconds=1.5), PROJ / "rec3", finder=lambda: None, encoder_file=enc_file)
-cap3.start()
-time.sleep(2.5)
-ok(cap3.stop() is None and cap3.problem, f"no window -> no video, with a reason: {cap3.problem}")
-ok(cap3.trouble(100) and cap3.trouble(0) == cap3.problem, "trouble() reports it during a game")
+    # the window closes in the middle of the recording (the game was closed): what was recorded is kept
+    cap2 = w.record("rec2")
+    w.pump(1.5)               # (long enough to be past a slow start, which would count against the smoothness below)
+    w.root.geometry(f"{W + 160}x{H + 90}")     # the window changes size in the middle of the recording
+    resized = time.monotonic() - cap2.rec_start
+    w.pump(2.0)
+    recorded = time.monotonic() - cap2.rec_start
+    w.root.destroy()                            # the window is gone while ffmpeg still films it
+    time.sleep(0.8)
+    t = time.monotonic()
+    out2 = cap2.stop()
+    info2 = probe(out2) if out2 else {}
+    ok(out2 is not None and info2.get("duration", 0) > recorded - 0.5 and time.monotonic() - t < 20,
+       f"closing the window does not lose the recording: {info2.get('duration')} s saved of {recorded:.1f}, stopped in {time.monotonic() - t:.1f} s")
+    rate = new_pictures(out2, resized + 0.2)     # (after the change; the sound runs on a little after the window is gone)
+    drawn = [t - cap2.rec_start for t in w.drawn if resized + 0.2 <= t - cap2.rec_start <= recorded]
+    drawing = (len(drawn) - 1) / (drawn[-1] - drawn[0]) if len(drawn) > 1 else 0.0     # (see the smoothness check above)
+    ok(rate > min(20, 0.7 * drawing), f"the picture goes on after the window changed size: {rate:.1f} new pictures a second (the window itself drew {drawing:.0f} a second)")
+
+    # a window that never appears: nothing is saved, and the reason is told
+    cap3 = capture.Capture(dict(cfg, loading_timeout_seconds=0.5), PROJ / "rec3", finder=lambda: None, encoder_file=enc_file)
+    cap3.start()
+    t = time.monotonic()
+    while not cap3.problem and time.monotonic() - t < 10:
+        time.sleep(0.05)
+    ok(cap3.stop() is None and cap3.problem, f"no window -> no video, with a reason: {cap3.problem}")
+    ok(cap3.trouble(100) and cap3.trouble(0) == cap3.problem, "trouble() reports it during a game")
 
 fails = results.count(False)
 print(f"{results.count(True)} passed, {fails} failed")

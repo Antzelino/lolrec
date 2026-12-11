@@ -42,13 +42,13 @@ def wait(cond, timeout, what):
         v = cond()
         if v:
             return v
-        time.sleep(0.25)
+        time.sleep(0.1)
     ok(False, f"timed out ({timeout} s) waiting for: {what}")
 
 
 def status():
     try:
-        return requests.get(BASE + "/api/status", timeout=2).json()
+        return requests.get(BASE + "/api/status", timeout=(0.25, 2)).json()     # (see apphelp.status)
     except Exception:
         return None
 
@@ -61,15 +61,17 @@ def log_text():
 
 
 # ---------------------------------------------------------------- a mock League game that starts when the exe is up
-GAME = {"t0": None}
+# (game time 0 is the moment the exe first asks about the game, not a moment the exe has to catch: how long it takes to
+# notice the game depends on how busy the PC is)
+GAME = {"armed": False, "t0": None}
 P = lambda n, c, t: {"riotIdGameName": n, "summonerName": n + "#EUW", "riotId": n + "#EUW", "championName": c, "team": t,
                      "isBot": False, "level": 18, "position": "NONE", "scores": {"kills": 1, "deaths": 0, "assists": 0},
                      "items": [], "summonerSpells": {}}
 PLAYERS = [P("Tester", "Kai'Sa", "ORDER"), P("En1", "Ahri", "CHAOS")]
 EVENTS = [{"EventID": 0, "EventName": "GameStart", "EventTime": 0.1},
-          {"EventID": 1, "EventName": "ChampionKill", "EventTime": 3.0, "KillerName": "Tester#EUW", "VictimName": "En1",
+          {"EventID": 1, "EventName": "ChampionKill", "EventTime": 1.0, "KillerName": "Tester#EUW", "VictimName": "En1",
            "Assisters": []},
-          {"EventID": 2, "EventName": "GameEnd", "EventTime": 12.0, "Result": "Win"}]
+          {"EventID": 2, "EventName": "GameEnd", "EventTime": 5.0, "Result": "Win"}]
 
 
 class Mock(http.server.BaseHTTPRequestHandler):
@@ -77,8 +79,10 @@ class Mock(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if GAME["t0"] is None:
+        if not GAME["armed"]:
             self.send_response(404); self.end_headers(); return
+        if GAME["t0"] is None:
+            GAME["t0"] = time.time()
         gt = time.time() - GAME["t0"]
         if self.path.endswith("/gamestats"):
             body = {"gameMode": "ARAM", "gameTime": gt, "mapName": "Map12"}
@@ -119,9 +123,8 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 try:
     # ---- build
     fresh_project()
-    # (below normal priority: the build is heavy on the processor and would slow the suites that are timing recordings)
-    r = subprocess.run([sys.executable, "build.py", *(["--ffmpeg", str(SLIM)] if SLIM.is_file() else [])], cwd=PROJ, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       creationflags=0x4000)
+    # (at this suite's own priority: it is the longest one, and run_all lets it go first)
+    r = subprocess.run([sys.executable, "build.py", *(["--ffmpeg", str(SLIM)] if SLIM.is_file() else [])], cwd=PROJ, capture_output=True, text=True, encoding="utf-8", errors="replace")
     built = PROJ / "dist" / "lolrec.exe"
     ok(r.returncode == 0 and built.is_file(), "build.py builds dist/lolrec.exe" + ("" if r.returncode == 0 else "\n" + r.stdout[-1500:] + r.stderr[-1500:]))
     mb = built.stat().st_size / 1e6
@@ -160,6 +163,8 @@ try:
     ok("LoL Recorder" in html and requests.get(BASE + "/static/app.js").status_code == 200
        and requests.get(BASE + "/static/style.css").status_code == 200, "the web viewer files are inside the exe")
     ok(requests.get(BASE + "/api/config").json().get("ffmpeg") is True, "it has its own ffmpeg")
+    # (the app answers a moment before it has opened the viewer, a thread of its own does that)
+    wait(lambda: DESKTOP_LOG.is_file() and "open-viewer" in DESKTOP_LOG.read_text(encoding="utf-8"), 20, "the viewer to be opened")
     desk = DESKTOP_LOG.read_text(encoding="utf-8")
     exe = str(RUN / "lolrec.exe")
     ok(f"{exe} --autostart" in desk, "the start-up entry points at the exe")
@@ -187,16 +192,16 @@ try:
     ok(True, f"after a crash it is started again (process {s2['pid']})")
 
     # ---- a game: recorded with the exe's own ffmpeg
-    GAME["t0"] = time.time()
+    GAME["armed"] = True
     game = wait(lambda: next(iter((DATA_RUN / "library" / "games").glob("*.json")), None), 60, "a recorded game")
     gj = wait(lambda: (g := json.loads(game.read_text(encoding="utf-8"))) and g.get("status") == "complete" and g, 60, "the game to be saved")
-    ok(gj["result"] == "Win" and gj["video"]["file"] == game.stem + ".mp4" and (RUN / "games" / gj["video"]["file"]).is_file() and gj["video"]["duration"] > 8, f"a game was recorded: {gj['video']}")
+    ok(gj["result"] == "Win" and gj["video"]["file"] == game.stem + ".mp4" and (RUN / "games" / gj["video"]["file"]).is_file() and gj["video"]["duration"] > 2, f"a game was recorded: {gj['video']}")
     ok(any(m["type"] == "kill" for m in gj["markers"]), "its events became timeline markers")
     ok(requests.get(BASE + "/api/games").json()[0]["id"] == game.stem, "the viewer lists it")
 
     # ---- a clip
     h = {"X-LolRec": "1", "Origin": BASE}
-    jid = requests.post(BASE + "/api/clips", headers=h, json={"gameId": game.stem, "start": 4.0, "end": 8.0, "name": "pkg clip",
+    jid = requests.post(BASE + "/api/clips", headers=h, json={"gameId": game.stem, "start": 0.5, "end": 2.0, "name": "pkg clip",
                                                               "quality": "balanced"}).json()["jobId"]
     job = wait(lambda: (j := requests.get(BASE + f"/api/jobs/{jid}").json()) and j["state"] in ("done", "error") and j, 60, "the clip")
     ok(job["state"] == "done" and (RUN / "games" / "clips" / "pkg clip.mp4").is_file(), f"a clip is made: {job}")

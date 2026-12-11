@@ -10,7 +10,9 @@ import os
 import sys
 from pathlib import Path
 
-FROZEN = bool(getattr(sys, "frozen", False))   # the packaged lolrec.exe (see build.py), not "py app.pyw"
+from .util import read_text, write_text_atomic
+
+FROZEN =bool(getattr(sys, "frozen", False))   # the packaged lolrec.exe (see build.py), not "py app.pyw"
 # The program's own folder: next to lolrec.exe when packaged, the project folder in a checkout.
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
 # Read-only files that ship inside the package (web/, ffmpeg.exe); in a normal checkout they are in ROOT.
@@ -88,7 +90,7 @@ def _read_raw() -> dict:
     if not CONFIG_PATH.exists():
         return {}
     try:
-        return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        return json.loads(read_text(CONFIG_PATH))
     except json.JSONDecodeError as e:
         raise SystemExit(f"config.json is not valid JSON: {e}\n(Tip: use / instead of \\ in paths.)")
 
@@ -125,9 +127,7 @@ def _only_changes(raw: dict) -> dict:
 
 def _write(raw: dict) -> None:
     CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    tmp = CONFIG_PATH.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, CONFIG_PATH)
+    write_text_atomic(CONFIG_PATH, json.dumps(raw, indent=2, ensure_ascii=False))
 
 
 def _migrate() -> None:

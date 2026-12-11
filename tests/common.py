@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent      # the lolrec folder
@@ -50,6 +51,28 @@ UNWRITABLE = str(_nf / "library")
 DDRAGON_PORT = 29992
 
 
+class Ending:
+    """How a fake game ends, for the suites that play one in real time against the recorder: the game's API goes away (and the
+    game process with it) `click` seconds after the recorder was SHOWN GameEnd - the player clicking "Continue" - and not a fixed
+    time into the game. (A fixed time is a bet on how fast the PC is: if the recorder has not looked in time, it never sees the
+    end, and the suite fails because the PC was busy, not because of anything in lolrec.)
+    The fake API calls shown(events) with the events it is about to send, and closed() before it answers anything."""
+
+    def __init__(self, click: float = 0.8):
+        self.click, self.shown_at = click, None
+
+    def shown(self, events) -> None:
+        if self.shown_at is None and any(e.get("EventName") == "GameEnd" for e in events):
+            self.shown_at = time.time()
+
+    @property
+    def closes_at(self):
+        return None if self.shown_at is None else self.shown_at + self.click
+
+    def closed(self) -> bool:
+        return self.shown_at is not None and time.time() >= self.shown_at + self.click
+
+
 def ffmpeg() -> str:
     """The ffmpeg the app itself uses (bundled via imageio-ffmpeg), else whatever is on PATH."""
     if os.environ.get("LOLREC_FFMPEG"):
@@ -74,7 +97,8 @@ def fake_recording(name: str, args: list) -> Path:
     return f
 
 
-_IGNORE = shutil.ignore_patterns("__pycache__", "games", "cache", "logs", "config.json", "tests", ".git", "*.zip", "build", "dist", "library")
+# (__pycache__ is copied along: compiled once by run_all, instead of again by every copy of the app)
+_IGNORE = shutil.ignore_patterns("games", "cache", "logs", "config.json", "tests", ".git", "*.zip", "build", "dist", "library", "docs", "tools")
 
 
 def fresh_project():
@@ -90,14 +114,16 @@ def fresh_project():
 def test_config(proj: Path, port: int) -> dict:
     """config.json of a test project: its own games folder, mock League / Data Dragon, no real recording."""
     return {
-        "library_dir": str(proj / "games"), "live_client_url": "http://127.0.0.1:29991",
+        "library_dir": str(proj / "games"),
+        # (nothing listens there: a suite with a fake game gives its own address, so no suite ever records another's)
+        "live_client_url": "http://127.0.0.1:29993",
         "post_game_max_seconds": 2, "poll_interval": 0.5, "loading_timeout_seconds": 30,
         "viewer": {"port": port, "open_browser": False}, "ddragon_url": f"http://127.0.0.1:{DDRAGON_PORT}",
         "start_with_windows": False}
 
 
 def project_from_library(slot: int, library: Path) -> Path:
-    """A fresh app copy for `slot` with a copy of the test library (games/ built once per run by make_library.py)."""
+    """A fresh app copy for `slot` with a copy of the test library (made once per run by fixture.py)."""
     proj = proj_dir(slot)
     if proj.exists():
         shutil.rmtree(proj)

@@ -9,6 +9,7 @@ import requests
 import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from web import settle, until, watch
 
 errors, results = [], []
 def ok(c, m):
@@ -16,7 +17,7 @@ def ok(c, m):
 
 with sync_playwright() as p:
     b = p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
-    pg = b.new_page(viewport={"width": 1500, "height": 1000})
+    pg = watch(b.new_page(viewport={"width": 1500, "height": 1000}))
     pg.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" and "Failed to load resource" not in m.text else None)
     def on_resp(r):
         if r.status >= 400 and not (r.url.endswith("/api/icon/champion/Brand") or (r.url.endswith("/api/settings") and r.status == 400)):
@@ -51,7 +52,7 @@ with sync_playwright() as p:
     pg.screenshot(path=str(SHOTS / "ui_history.png"))
 
     # events under the timeline: icons for who/what; readable monster names
-    pg.click("#glist .item.game >> nth=0"); pg.wait_for_timeout(800)
+    pg.click("#glist .item.game >> nth=0"); settle(pg)
     evt = pg.inner_text("#mlist2")
     ok("Red Brambleback killed you" in evt and "You killed Ahri" in evt and "Killed" not in evt.replace("killed", ""), "event labels: 'You killed Ahri', 'Red Brambleback killed you'")
     ok("Kai'Sa: Penta Kill" in evt and "confirmed" not in evt, "multikill label is 'Kai'Sa: Penta Kill'; no '(confirmed by the game)'")
@@ -69,16 +70,16 @@ with sync_playwright() as p:
 
     # ---------- own controls instead of the native ones
     ok(V("v.controls") is False and not pg.get_attribute("#video", "controls"), "the browser's native controls are off")
-    pg.evaluate("document.getElementById('video').play()"); pg.wait_for_timeout(300)
-    pg.click("#video", position={"x": 200, "y": 150}); pg.wait_for_timeout(200)
+    pg.evaluate("document.getElementById('video').play()"); settle(pg)
+    pg.click("#video", position={"x": 200, "y": 150}); settle(pg)
     ok(V("v.paused"), "clicking the video pauses it")
-    pg.click("#video", position={"x": 200, "y": 150}); pg.wait_for_timeout(300)
+    pg.click("#video", position={"x": 200, "y": 150}); settle(pg)
     ok(V("!v.paused"), "clicking again plays it")
-    pg.click("#video", button="right", position={"x": 200, "y": 150}); pg.wait_for_timeout(200)
+    pg.click("#video", button="right", position={"x": 200, "y": 150}); settle(pg)
     ok(V("v.controls") is False, "right-click does not bring up a menu that can turn controls back on")
-    pg.click("#btnPlay"); pg.wait_for_timeout(150)
+    pg.click("#btnPlay"); settle(pg)
     ok(V("v.paused") and pg.inner_text("#btnPlay") == "Play", "our Play/Pause button pauses (label follows)")
-    pg.fill("#vol", "0.3"); pg.dispatch_event("#vol", "input"); pg.wait_for_timeout(100)
+    pg.fill("#vol", "0.3"); pg.dispatch_event("#vol", "input"); settle(pg)
     ok(abs(V("v.volume") - 0.3) < 0.01, "our volume slider sets the viewer volume")
     pg.click("#btnMute"); ok(V("v.muted") and pg.get_attribute("#btnMute", "aria-label") == "Unmute", "Mute works"); pg.click("#btnMute")
     ok(json.loads(pg.evaluate("localStorage.getItem('lolrec.prefs')"))["volume"] == 0.3, "volume is remembered in this browser")
@@ -90,19 +91,19 @@ with sync_playwright() as p:
     pg.click("#glist .item.game >> nth=1 >> [data-act=del]"); pg.wait_for_selector("#dlgAsk[open]")
     ok("Recycle Bin" in pg.inner_text("#askText"), "it says the game goes to the Recycle Bin: " + pg.inner_text("#askText"))
     pg.screenshot(path=str(SHOTS / "ui2_ask.png"))
-    pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
+    pg.keyboard.press("Escape"); settle(pg)
     ok(not pg.is_visible("#dlgAsk") and (PROJ / "games" / f"{gid}.mp4").exists(), "Delete asks first, in the app's own box; Esc keeps the game")
     pg.hover("#glist .item.game >> nth=1"); pg.click("#glist .item.game >> nth=1 >> [data-act=del]")
-    pg.click("#askOk"); pg.wait_for_timeout(1200)
+    pg.click("#askOk"); until(pg, "document.querySelectorAll('#glist .item[data-id]').length === 2"); settle(pg)
     ok(len(pg.query_selector_all("#glist .item[data-id]")) == 2 and not (PROJ / "games" / f"{gid}.mp4").exists(), "Delete (with confirmation) removes the game")
     ok((DESKTOP_LOG.with_suffix(".bin") / f"{gid}.mp4").exists(), "its video is in the Recycle Bin")
     ok("game" in pg.inner_text("#storageText") and "free" in pg.inner_text("#storageText") and pg.is_hidden("#storageMeter"), f"storage line without a limit: {pg.inner_text('#storageText')!r}")
     cur = pg.evaluate("document.querySelector('#glist .item.sel')?.dataset.id")
-    pg.click("#btnDelete"); pg.click("#askOk"); pg.wait_for_timeout(1500)
+    pg.click("#btnDelete"); pg.click("#askOk"); until(pg, "document.querySelectorAll('#glist .item[data-id]').length === 1"); settle(pg)
     ok(cur is None or not (PROJ / "games" / f"{cur}.mp4").exists(), f"deleting the currently open game works: {cur}")
 
     # ---------- settings
-    pg.click("#btnSettings"); pg.wait_for_selector("#dlgSettings[open]"); pg.wait_for_timeout(300)
+    pg.click("#btnSettings"); pg.wait_for_selector("#dlgSettings[open]"); settle(pg)
     ok(pg.input_value("#stLib").endswith("games"), f"settings show the games folder: {pg.input_value('#stLib')}")
     ok(pg.is_disabled("#stSave"), "Save is greyed out while nothing has changed")
     ok(pg.is_checked("input[name=limit][value=none]") and pg.is_disabled("#stMaxGames") and pg.is_disabled("#stMaxGb"), "with no limit set: 'Keep everything' is selected, number fields are off")
@@ -147,8 +148,7 @@ with sync_playwright() as p:
     saved = json.loads((PROJ / "config.json").read_text())
     ok(saved["max_games"] == 1 and saved.get("max_total_gb", 0) == 0 and saved["seek_lead_seconds"] == 1, f"only one limit is stored: games={saved['max_games']} gb={saved.get('max_total_gb', 0)}")
     # after "Saved." the page still reloads its config and the sidebar; give that a moment (it is quick, but not instant under load)
-    try: pg.wait_for_function("S.cfg.seekLead === 1 && document.getElementById('storageText').textContent.includes('of 1 games')", timeout=5000)
-    except Exception: pass
+    until(pg, "S.cfg.seekLead === 1 && document.getElementById('storageText').textContent.includes('of 1 games')")
     ok(pg.evaluate("S.cfg.seekLead") == 1, "new jump-back time applies immediately in the viewer")
     ok("of 1 games" in pg.inner_text("#storageText") , "sidebar shows usage against the limit: " + pg.inner_text("#storageText").replace("\n", " | "))
     pg.fill("#stMaxGames", "5"); ok(pg.is_enabled("#stSave") and pg.inner_text("#stMsg") == "", "editing re-enables Save and clears the 'Saved' note")
@@ -163,15 +163,15 @@ with sync_playwright() as p:
        "2500 ms is stored as 2.5 s and shown as 2500 again")
     pg.fill("#stLead", "3000"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
 
-    pg.fill("#stLib", UNWRITABLE); pg.click("#stSave"); pg.wait_for_timeout(500)
+    pg.fill("#stLib", UNWRITABLE); pg.click("#stSave"); until(pg, "document.getElementById('stMsg').textContent.includes('cannot write')")
     ok("cannot write" in pg.inner_text("#stMsg") and pg.is_visible("#dlgSettings"), "a bad folder is rejected with a message: " + pg.inner_text("#stMsg")[:70])
-    pg.mouse.click(5, 5); pg.wait_for_timeout(300)
+    pg.mouse.click(5, 5); settle(pg)
     ok(not pg.evaluate("document.getElementById('dlgSettings').open"), "clicking outside the settings closes them")
     pg.click("#btnSettings"); pg.wait_for_selector("#dlgSettings[open]")
-    bx = pg.locator("#stLib").bounding_box(); pg.mouse.move(bx["x"] + 20, bx["y"] + 8); pg.mouse.down(); pg.mouse.move(5, 5, steps=5); pg.mouse.up(); pg.wait_for_timeout(200)
+    bx = pg.locator("#stLib").bounding_box(); pg.mouse.move(bx["x"] + 20, bx["y"] + 8); pg.mouse.down(); pg.mouse.move(5, 5, steps=5); pg.mouse.up(); settle(pg)
     ok(pg.evaluate("document.getElementById('dlgSettings').open"), "dragging out of a field and releasing outside does not close it")
     pg.click("#stClose")
-    pg.wait_for_timeout(100)
+    settle(pg)
     # ---------- an app, not a web page: no browser menu / shortcuts / dragging; selecting, copying and zooming stay
     blocked = pg.evaluate("""(keys) => keys.map(([key, mod]) => !document.body.dispatchEvent(
         new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true, ...Object.fromEntries(mod.split('+').filter(Boolean).map(m => [m + 'Key', true]))})))""",
@@ -187,6 +187,40 @@ with sync_playwright() as p:
     ok(pg.evaluate("String(getSelection()).trim().length > 0"), "text can still be selected: " + repr(pg.evaluate("String(getSelection())")))
     ok(pg.evaluate("[...document.querySelectorAll('input:not([type=radio],[type=checkbox],[type=range],[type=search])')].every(i => i.autocomplete === 'off' && !i.spellcheck)"),
        "text boxes have no suggestions or spell-check underlines")
+
+    # ---------- a game that just finished is opened even if the list cannot be had at that moment (lolrec may be restarting)
+    now = {"state": "recording", "list_fails": True}
+    pg.route("**/api/status", lambda r: r.fulfill(json={"recorder": True, "state": now["state"]}))
+    pg.route("**/api/games", lambda r: r.abort() if now["list_fails"] else r.continue_())
+    pg.evaluate("clearGame(); S.games = []")   # as before your first game: nothing listed, nothing open
+    pg.evaluate("loadStatus()")          # sees a game being recorded
+    now["state"] = "waiting"
+    pg.evaluate("loadStatus()")          # it is over, but the list does not come
+    now["list_fails"] = False
+    pg.evaluate("loadStatus()")          # the next look
+    ok(until(pg, "S.cur !== null"), "a finished game is opened at the next look when its list failed to load the first time")
+    one_game = lambda r: r.abort() if now["game_fails"] else r.continue_()
+    pg.route("**/api/games/*", one_game)
+    pg.evaluate("clearGame(); S.games = []")
+    now.update(state="recording", game_fails=True)
+    pg.evaluate("loadStatus()")
+    now["state"] = "waiting"
+    with pg.expect_event("requestfailed"):   # (the viewer does not wait for the game: wait until it has really failed)
+        pg.evaluate("loadStatus()")      # the list comes, but the game does not
+    settle(pg)
+    ok(pg.evaluate("S.cur === null"), "(the game did fail to open)")
+    now["game_fails"] = False
+    pg.evaluate("loadStatus()")
+    ok(until(pg, "S.cur !== null"), "... and also when the list came but the game itself did not")
+    # lolrec restarting just after the game: its first answers have no state yet (the recorder is still starting up)
+    pg.evaluate("clearGame(); S.games = []")
+    now.update(state="recording", game_fails=False)
+    pg.evaluate("loadStatus()")          # a game is being recorded
+    now["state"] = None
+    pg.evaluate("loadStatus()")          # lolrec has restarted: the recorder has not reported anything yet
+    now["state"] = "waiting"
+    pg.evaluate("loadStatus()")          # ... and now it says it waits for a game: the one before was over
+    ok(until(pg, "S.cur !== null"), "a finished game is opened even if lolrec restarted and had not reported a state for a moment")
     b.close()
 
 print("\nconsole/page errors:", errors or "none")

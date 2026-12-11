@@ -65,8 +65,8 @@ ok("The last game has closed" in text, "... and says when it has closed")
 with logged():
     cap = Capture({}, PROJ / "rec-diag")
     cap.start()
-    ok(cap.wait_for_picture(20), "recording")
-    threading.Event().wait(1.5)
+    ok(cap.wait_for_picture(90), "recording")
+    threading.Event().wait(0.6)
     cap._frame_at -= 60                      # as if no picture had arrived for a minute
     cap.watch()
     video = cap.stop()

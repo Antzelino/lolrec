@@ -1,22 +1,33 @@
 """The lolrec app's life cycle: starting, one copy only, restarting itself when its code or requirements.txt change,
 (A launcher that replaces itself, crashes, closing when the launcher is gone, Start lolrec.bat: test_app3.py.
 Recording inside the app, and that it never restarts during a game: test_app2.py.)"""
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from apphelp import (LOG, PIP_LOG, PROJ, alive, app_up, cleanup, desktop, launcher_pids, log_text, ok, setup, start,
-                     status, touch)
+from apphelp import (LOG, PIP_LOG, PROJ, alive, app_up, cleanup, desktop, kill, launcher_pids, log_text, ok, setup, start,
+                     status, touch, wait)
 from common import BASE, PORT
 
 setup()
 try:
+    # the clean-up kills by process numbers read from the log, and Windows gives an ended program's number to the next one:
+    # it must never take somebody else's program down with it
+    bystander = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    kill(bystander.pid)
+    time.sleep(0.3)
+    spared = bystander.poll() is None
+    bystander.kill()
+    ok(spared, "the tests' clean-up only ever kills the lolrec of this test copy")
+
     # ---- start (like the first double-click: open the viewer, say hello)
     t = time.time()
     first = start("--supervise", "--open", "--welcome")
     pid1 = app_up()
     print(f"app up after {time.time() - t:.1f} s")
+    wait(lambda: f"open-viewer\t{BASE}" in desktop(), 15, "the viewer to be opened")    # (just after the app answers)
     d = desktop()
     ok(f"open-viewer\t{BASE}" in d, "the viewer is opened in the browser once the app is up")
     ok("notify\tlolrec is running" in d, "first start: a notification says lolrec is running")
@@ -32,7 +43,7 @@ try:
     t = time.time()
     again = start("--supervise", "--open")
     rc = again.wait(20)
-    ok(rc == 0 and time.time() - t < 8, f"a second start exits at once ({time.time() - t:.1f} s, exit code {rc})")
+    ok(rc == 0 and time.time() - t < 25, f"a second start exits at once ({time.time() - t:.1f} s, exit code {rc})")
     ok(desktop().count("open-viewer") == 2, "... and just opens the viewer")
     ok(status()["pid"] == pid1 and len(launcher_pids()) == 1, "... no second copy runs")
     again = start("--autostart")

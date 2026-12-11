@@ -198,7 +198,7 @@ async function loadStorage() {
 async function refreshLists() { await loadGames(); await loadStorage(); }
 
 /* ============================================================ recorder status (when lolrec runs with its recorder) */
-let recWas = null;
+let recWas = null, openTries = 0;
 async function loadStatus() {
   let s; try { s = await api("/api/status"); } catch { return; }
   const box = $("#recStatus"), warn = $("#recWarn"), st = s.state;
@@ -213,10 +213,14 @@ async function loadStatus() {
   }
   // a game just finished: show it in the list right away (and open it if nothing else is open)
   if (recWas && recWas !== "waiting" && st === "waiting") {
-    await refreshLists().catch(() => {});
-    if (!S.cur && S.games.length) openGame(S.games[0].id);
+    try { await refreshLists(); } catch { return; }   // (lolrec may be restarting: try again at the next look)
+    if (!S.cur && S.games.length) {
+      await openGame(S.games[0].id);
+      if (!S.cur && ++openTries < 3) return;          // (the same for the game itself, but not for ever)
+    }
   }
-  recWas = st;
+  openTries = 0;
+  if (st) recWas = st;     // (no state = lolrec has just restarted and its recorder has not reported yet: what it was doing before still counts)
 }
 
 function unloadVideo() { video.pause(); video.removeAttribute("src"); video.load(); }

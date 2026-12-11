@@ -1,6 +1,10 @@
 """lolrec's own window: the command that opens it is Edge/Chrome in "app" mode with a profile of its own, the tray's
 "Open lolrec" asks for it, and the real window appears, is called "LoL Recorder", and leaves nothing running when closed.
-(The real window is opened for a few seconds, off to the side; it never touches your own browser or its profile.)"""
+(The real window is opened for a few seconds, off to the side; it never touches your own browser or its profile.)
+
+Parts, so that run_all can run them side by side:
+    py test_window.py app        # the window itself
+    py test_window.py dialog     # Windows' folder window behind "Browse..." """
 import ctypes
 import json
 import subprocess
@@ -17,6 +21,7 @@ import psutil                                         # noqa: E402
 from lolrec import winsys                             # noqa: E402
 
 res = []
+PARTS = sys.argv[1:] or ["app", "dialog"]
 
 
 def ok(c, m):
@@ -52,21 +57,43 @@ winsys.open_viewer(BASE + "/")
 ok(f"open-viewer\t{BASE}/" in DESKTOP_LOG.read_text(encoding="utf-8"), "'Open lolrec' asks to open the viewer (only logged under the tests)")
 
 PROFILE = PROJ / "cache" / "window"
-# the real window, positioned off to the side so it does not get in the way
-p = subprocess.Popen(cmd + ["--window-position=-3000,100"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL)
 user32 = ctypes.windll.user32
 proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+
+class Entry(ctypes.Structure):          # PROCESSENTRY32W
+    _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("pid", wintypes.DWORD), ("heap", ctypes.c_size_t),
+                ("module", wintypes.DWORD), ("threads", wintypes.DWORD), ("parent", wintypes.DWORD), ("priority", ctypes.c_long),
+                ("flags", wintypes.DWORD), ("name", ctypes.c_wchar * 260)]
+
+
+def pids_named(names):
+    """Process numbers by program name, from Windows' own list (a few ms; asking every process for its command line
+    through psutil takes about a second each time, which was most of this suite's running time)."""
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    for fn in (k.Process32FirstW, k.Process32NextW):
+        fn.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    snap = k.CreateToolhelp32Snapshot(2, 0)             # TH32CS_SNAPPROCESS
+    e = Entry(dwSize=ctypes.sizeof(Entry))
+    out, more = [], k.Process32FirstW(snap, ctypes.byref(e))
+    while more:
+        if e.name.lower() in names:
+            out.append(e.pid)
+        more = k.Process32NextW(snap, ctypes.byref(e))
+    k.CloseHandle(snap)
+    return out
 
 
 def browser_pids():
     """Every process of the browser that uses lolrec's window profile (Edge starts a second copy of itself, so we cannot
     just follow the process we started)."""
     out = set()
-    for c in psutil.process_iter(["pid", "cmdline"]):
+    for pid in pids_named({Path(cmd[0]).name.lower()}):
         try:
-            if any(str(PROFILE) in str(a) for a in (c.info["cmdline"] or [])):
-                out.add(c.pid)
+            if any(str(PROFILE) in str(a) for a in psutil.Process(pid).cmdline()):
+                out.add(pid)
         except psutil.Error:
             pass
     return out
@@ -97,64 +124,85 @@ def wait(cond, secs, what):
         v = cond()
         if v:
             return v
-        time.sleep(0.2)
+        time.sleep(0.05)
     return None
 
 
-w = wait(lambda: [x for x in tree_windows() if x[1] == winsys.PAGE_TITLE], 25, "the window")
-ok(w, f"the window appears and is called exactly {winsys.PAGE_TITLE!r}: {tree_windows()}")
-if w:
-    kept = json.loads(pf.read_text(encoding="utf-8")).get("edge_quick_search", {}).get("show_mini_menu")
-    ok(kept is False, f"the real window starts with the setting in place ({kept})")
-    user32.PostMessageW(w[0][0], 0x0010, 0, 0)       # WM_CLOSE: what the X button does
-    gone = wait(lambda: not browser_pids(), 20, "exit")
-    ok(gone, f"closing the window ends it completely (still running: {sorted(browser_pids())})")
-for pid in browser_pids():                           # (only if something went wrong)
-    try:
-        psutil.Process(pid).kill()
-    except psutil.Error:
-        pass
+if "app" in PARTS:
+    # the real window, positioned off to the side so it does not get in the way
+    p = subprocess.Popen(cmd + ["--window-position=-3000,100"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+    w = wait(lambda: [x for x in tree_windows() if x[1] == winsys.PAGE_TITLE], 25, "the window")
+    ok(w, f"the window appears and is called exactly {winsys.PAGE_TITLE!r}: {tree_windows()}")
+    if w:
+        kept = json.loads(pf.read_text(encoding="utf-8")).get("edge_quick_search", {}).get("show_mini_menu")
+        ok(kept is False, f"the real window starts with the setting in place ({kept})")
+        user32.PostMessageW(w[0][0], 0x0010, 0, 0)       # WM_CLOSE: what the X button does
+        gone = wait(lambda: not browser_pids(), 20, "exit")
+        ok(gone, f"closing the window ends it completely (still running: {sorted(browser_pids())})")
+    for pid in browser_pids():                           # (only if something went wrong)
+        try:
+            psutil.Process(pid).kill()
+        except psutil.Error:
+            pass
 
-# "Quit lolrec": the window is closed with it (found by its profile, so no other browser window is ever touched)
-p = subprocess.Popen(cmd + ["--window-position=-3000,100"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL)
-w = wait(lambda: [x for x in tree_windows() if x[1] == winsys.PAGE_TITLE], 25, "the window")
-ok(w, "the window is open again")
-if w:
-    n = winsys.close_app_windows()
-    ok(n >= 1, f"quitting finds lolrec's window ({n})")
-    gone = wait(lambda: not browser_pids(), 20, "exit")
-    ok(gone, f"...and closes it (still running: {sorted(browser_pids())})")
-for pid in browser_pids():
-    try:
-        psutil.Process(pid).kill()
-    except psutil.Error:
-        pass
+    # "Quit lolrec": the window is closed with it (found by its profile, so no other browser window is ever touched)
+    p = subprocess.Popen(cmd + ["--window-position=-3000,100"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+    w = wait(lambda: [x for x in tree_windows() if x[1] == winsys.PAGE_TITLE], 25, "the window")
+    ok(w, "the window is open again")
+    if w:
+        n = winsys.close_app_windows()
+        ok(n >= 1, f"quitting finds lolrec's window ({n})")
+        gone = wait(lambda: not browser_pids(), 20, "exit")
+        ok(gone, f"...and closes it (still running: {sorted(browser_pids())})")
+    for pid in browser_pids():
+        try:
+            psutil.Process(pid).kill()
+        except psutil.Error:
+            pass
 
-# "Browse..." in Settings: Windows' real folder window. It opens on the test folder, and its buttons are pressed for it
-# (the tests of the page only pretend to choose a folder).
-import threading                                      # noqa: E402
-
-
-def folder_window(button):
-    """Open the folder window, press `button` (1 = Select folder, 2 = Cancel). Returns (window found, its answer)."""
-    title = f"lolrec test: choose a folder ({button})"
-    answer = {}
-    t = threading.Thread(target=lambda: answer.update(path=winsys._folder_dialog(str(PROJ / "games"), title)), daemon=True)
-    t.start()
-    user32.FindWindowW.restype = wintypes.HWND
-    hwnd = wait(lambda: user32.FindWindowW("#32770", title), 15, "the folder window")
-    time.sleep(1.0)                                   # let it finish showing the folder
-    if hwnd:
-        user32.PostMessageW(wintypes.HWND(hwnd), 0x0111, button, 0)      # WM_COMMAND
-    t.join(10)
-    return bool(hwnd), answer.get("path", "no answer")
+if "dialog" in PARTS:
+    # "Browse..." in Settings: Windows' real folder window. It opens on the test folder, and its buttons are pressed for it
+    # (the tests of the page only pretend to choose a folder).
+    import threading                                      # noqa: E402
 
 
-found, path = folder_window(1)
-ok(found and path == str(PROJ / "games"), f"the folder window opens at the current folder, and 'Select folder' returns it: {path!r}")
-found, path = folder_window(2)
-ok(found and path is None, f"Cancel chooses nothing: {path!r}")
+    def child_windows(hwnd):
+        """The window classes of everything inside a window."""
+        found = set()
+
+        def each(child, _):
+            name = ctypes.create_unicode_buffer(100)
+            user32.GetClassNameW(wintypes.HWND(child), name, 100)
+            found.add(name.value)
+            return True
+        user32.EnumChildWindows(wintypes.HWND(hwnd), proto(each), 0)
+        return found
+
+
+    def folder_window(button):
+        """Open the folder window, press `button` (1 = Select folder, 2 = Cancel). Returns (window found, its answer)."""
+        title = f"lolrec test: choose a folder ({button})"
+        answer = {}
+        t = threading.Thread(target=lambda: answer.update(path=winsys._folder_dialog(str(PROJ / "games"), title)), daemon=True)
+        t.start()
+        user32.FindWindowW.restype = wintypes.HWND
+        hwnd = wait(lambda: user32.FindWindowW("#32770", title), 15, "the folder window")
+        # A button pressed before it has finished loading makes Windows report a failure instead of an answer, and on a
+        # busy PC that takes a while: wait for its list and tree of folders (the last parts to appear), then a moment.
+        wait(lambda: hwnd and {"SHELLDLL_DefView", "SysTreeView32"} <= child_windows(hwnd), 20, "the folders in it")
+        time.sleep(0.4)
+        if hwnd:
+            user32.PostMessageW(wintypes.HWND(hwnd), 0x0111, button, 0)      # WM_COMMAND
+        t.join(10)
+        return bool(hwnd), answer.get("path", "no answer")
+
+
+    found, path = folder_window(1)
+    ok(found and path == str(PROJ / "games"), f"the folder window opens at the current folder, and 'Select folder' returns it: {path!r}")
+    found, path = folder_window(2)
+    ok(found and path is None, f"Cancel chooses nothing: {path!r}")
 
 fails = res.count(False)
 print(f"{res.count(True)} passed, {fails} failed")

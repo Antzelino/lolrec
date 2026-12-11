@@ -100,7 +100,7 @@ r = requests.post(B + "/api/settings", headers=H, json={"start_with_windows": "y
 r = requests.post(B + "/api/settings/test-obs", headers=H, json={}); ok(r.status_code == 404, "the OBS test endpoint is gone")
 ok("obs" not in requests.get(B + "/api/settings").json(), "the settings no longer mention OBS")
 cfgfile = json.loads((PROJ / "config.json").read_text())
-ok(cfgfile["library_dir"].endswith("games") and cfgfile["live_client_url"].endswith("29991"), "config.json keeps unrelated settings after saves")
+ok(cfgfile["library_dir"].endswith("games") and cfgfile["live_client_url"].endswith("29993"), "config.json keeps unrelated settings after saves")
 r = requests.post(B + "/api/games/%s/reveal" % newest, headers=H)
 logged = DESKTOP_LOG.read_text(encoding="utf-8") if DESKTOP_LOG.exists() else ""
 ok(r.status_code == 200 and "reveal\t" in logged and newest in logged,

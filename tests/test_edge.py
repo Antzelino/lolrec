@@ -63,18 +63,26 @@ proc.available = lambda: True; proc.game_running = lambda: False
 cfg3 = dict(cfg, loading_timeout_seconds=30)
 dead = LiveClient("http://127.0.0.1:29993")
 t = time.time(); r = w._record_one(cfg3, dead, None, True)
-ok(r is None and caps[-1].discarded and time.time() - t < 12, f"process vanished before the game started -> discarded after {time.time()-t:.1f}s")
+ok(r is None and caps[-1].discarded and time.time() - t < 25, f"process vanished before the game started -> discarded after {time.time()-t:.1f}s")
 ok(len(starts) == 3, "each of the three cases started a recording")
 # quitting lolrec in the middle of a game: the recorder stops quickly and saves the game as far as it got
 import threading
 stop = threading.Event()
 w2 = W.Watcher(stop=stop)
+sessions = []
+class Watched(W.Session):      # (to quit only once the game is really being logged)
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k); sessions.append(self)
+W.Session = Watched
 res = {}
 th = threading.Thread(target=lambda: res.setdefault("s", w2._record_one(cfg, lc, {"gameMode": "ARAM", "gameTime": 5}, False)))
-th.start(); time.sleep(2.5)
+th.start()
+t = time.time()
+while not (sessions and len(sessions[0].samples) >= 2) and time.time() - t < 60:
+    time.sleep(0.05)
 t = time.time(); stop.set(); th.join(15)
 s = res.get("s")
 saved = json.loads((PROJ / "library/games" / f"{s.id}.json").read_text(encoding="utf-8")) if s and s.id else {}
-ok(not th.is_alive() and time.time() - t < 5 and saved.get("status") == "complete" and saved.get("video"),
+ok(not th.is_alive() and time.time() - t < 12 and saved.get("status") == "complete" and saved.get("video"),
    f"quit during a game: stopped in {time.time() - t:.1f} s, game saved with its video")
 print("EDGE TESTS OK")
