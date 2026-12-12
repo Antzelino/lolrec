@@ -64,7 +64,10 @@ input.mono { padding-bottom: 1px; }
   input:not([type]), input[type=number], select { padding-bottom: 1.5px; }
   input.mono { padding-bottom: 1px; }
 }
-input:focus, select:focus, button:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; }
+/* where typing goes always has the ring; buttons, tick boxes and the volume only while you move around with Tab (app.js: .kbd) */
+:focus-visible { outline: none; }   /* (the browser's own ring) */
+input:not([type=checkbox]):not([type=radio]):not([type=range]):focus, select:focus,
+.kbd button:focus-visible, .kbd input:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; }
 /* a field that is off (e.g. the number of a clean-up rule not chosen): greyed out, no up/down arrows */
 input:disabled, select:disabled { background: transparent; color: #5c5c63; border-color: #2a2a2f; cursor: default; }
 input[type=number]:disabled::-webkit-inner-spin-button { opacity: 0; }
@@ -187,6 +190,7 @@ label.chk { color: var(--text); }
 /* dialogs */
 dialog { background: var(--panel); color: var(--text); border: 1px solid #55555e; padding: 0; width: min(760px, 94vw); }
 dialog::backdrop { background: rgba(0,0,0,.6); }
+dialog:focus { outline: none; }   /* a click on its empty space focuses the whole window: no ring around that */
 /* its own drawing layer, so it sits on whole screen pixels: centred between two pixels, the text of its buttons and boxes
    was rounded differently from their frames (a pixel high or low, depending on the window's size) */
 dialog { will-change: transform; }
@@ -289,7 +293,7 @@ dialog { will-change: transform; }
 #vol { -webkit-appearance: none; appearance: none; width: 110px; height: 18px; background: transparent; margin: 0; --v: 1; --th: 14px; cursor: pointer; }
 /* hover = "you can act here" (drag, click or use the mouse wheel): a soft pill behind it and a slightly bigger thumb */
 #vol { border-radius: 9px; padding: 0 4px; box-sizing: content-box; transition: background-color .12s; }
-#vol:hover, #vol:focus-visible { background-color: rgba(255,255,255,.08); }
+#vol:hover, .kbd #vol:focus-visible { background-color: rgba(255,255,255,.08); }
 #vol:hover::-webkit-slider-thumb { transform: scale(1.1); }
 #vol:hover::-moz-range-thumb { transform: scale(1.1); }
 #vol::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) calc(var(--v) * (100% - var(--th)) + var(--th) / 2), #3a3a42 0); }
@@ -325,11 +329,11 @@ input[type=checkbox] { accent-color: var(--accent); }
 /* resizable panes */
 #sideSplit { flex: none; width: 7px; margin: 0 -4px 0 -3px; position: relative; z-index: 6; cursor: col-resize; touch-action: none; }
 #sideSplit::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 1px; background: transparent; }
-#sideSplit:hover::after, #sideSplit.drag::after, #sideSplit:focus-visible::after { background: var(--accent); width: 2px; left: 2px; }
+#sideSplit:hover::after, #sideSplit.drag::after, .kbd #sideSplit:focus-visible::after { background: var(--accent); width: 2px; left: 2px; }
 #sideSplit:focus { outline: none; }
 #evSplit { flex: none; height: 12px; margin: -5px 0 -7px; position: relative; z-index: 4; cursor: row-resize; touch-action: none; }
 #evSplit::after { content: ""; position: absolute; left: 50%; top: 5px; width: 56px; height: 3px; margin-left: -28px; border-radius: 2px; background: #3a3a42; }
-#evSplit:hover::after, #evSplit.drag::after, #evSplit:focus-visible::after { background: var(--accent); }
+#evSplit:hover::after, #evSplit.drag::after, .kbd #evSplit:focus-visible::after { background: var(--accent); }
 #evSplit:focus { outline: none; }
 body.dragging, body.dragging * { user-select: none !important; }
 body.dragging.dx, body.dragging.dx * { cursor: col-resize !important; }

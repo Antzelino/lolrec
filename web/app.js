@@ -737,6 +737,26 @@ function browserShortcut(e) {
 }
 document.addEventListener("keydown", e => { if (browserShortcut(e)) e.preventDefault(); }, true);
 
+// The gold focus ring shows only while you move around with Tab, as in Windows itself (its focus frames stay hidden until
+// you use the keyboard to get around). Chromium would also show it on any key pressed after a click: M for mute rang the
+// button you had clicked last. And a clicked button or tick box lets go of the focus, so Space and Enter belong to the
+// player again (Space plays; it does not click that button once more); inside a popup the focus goes to the popup itself.
+const html = document.documentElement, CONTROLS = "button, input[type=checkbox], input[type=radio]";
+document.addEventListener("keydown", e => { if (e.key === "Tab") html.classList.add("kbd"); }, true);
+document.addEventListener("pointerdown", () => html.classList.remove("kbd"), true);
+function letGo(el) { const d = el.closest("dialog[open]"); if (d) d.focus(); else el.blur(); }
+document.addEventListener("click", e => {
+  if (!e.detail) return;                              // (0 = Enter or Space clicked it: that is keyboard use, keep the focus)
+  const path = e.composedPath();                      // (not e.target.closest: a handler may have redrawn the button's label already)
+  const el = path.find(n => n.matches?.(CONTROLS)) || path.find(n => n.tagName === "LABEL")?.control; if (!el) return;
+  setTimeout(() => { if (document.activeElement === el) letGo(el); });   // (after its own handler, which may move the focus on purpose)
+});
+for (const d of document.querySelectorAll("dialog")) {
+  d.tabIndex = -1;                                    // (a popup can hold the focus; style.css draws no ring around it)
+  // a closed popup gives the focus back to what had it, e.g. the Settings button you clicked: not after a click, see above
+  d.addEventListener("close", () => { const a = document.activeElement; if (!html.classList.contains("kbd") && a && a.matches(CONTROLS)) a.blur(); });
+}
+
 const k0 = e => (e.key || "").toLowerCase();
 document.addEventListener("keydown", e => {
   const isText = ["SELECT", "TEXTAREA"].includes(e.target.tagName) || (e.target.tagName === "INPUT" && e.target.type !== "range");
@@ -763,7 +783,7 @@ document.addEventListener("keydown", e => {
 });
 
 // the shortcuts list (a button by the player controls, or the ? key)
-function showKeys() { $("#dlgKeys").showModal(); $("#keysClose").focus(); }
+function showKeys() { $("#dlgKeys").showModal(); $("#dlgKeys").focus(); }   // (not Close: any key would then ring it)
 $("#btnKeys").onclick = e => { e.currentTarget.blur(); showKeys(); };
 $("#keysClose").onclick = () => $("#dlgKeys").close();
 

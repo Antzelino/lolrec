@@ -95,11 +95,32 @@ with sync_playwright() as p:
     ok(all(w.lower() in keys for w in ("Shortcuts", "Timeline", "Clips and playback", "Shift", "Wheel", "Space", "Clip the highlighted event", "Full screen", "Next / previous event")), "it lists what the mouse and the keys do, in two groups")
     ok(pg.evaluate("(() => { const [a, b] = document.querySelectorAll('#dlgKeys .keys > section'); return Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) < 1 && b.getBoundingClientRect().left > a.getBoundingClientRect().right; })()"), "...side by side")
     pg.screenshot(path=str(SHOTS / "ui2_shortcuts.png"))
+    ring = lambda: pg.evaluate("[...document.querySelectorAll('#dlgKeys, #dlgKeys *')].filter(e => getComputedStyle(e).outlineStyle !== 'none').map(e => e.id || e.tagName)")
+    pg.keyboard.press("m"); on_close = ring()
+    pg.click("#dlgKeys .keys"); pg.keyboard.press("m"); on_window = ring()
+    ok(on_close == [] and on_window == [], f"pressing a key in the list draws no focus outline, on Close or around the window: {on_close} {on_window}")
+    pg.keyboard.press("Tab"); ok(ring() == ["keysClose"], f"Tab still shows where the keyboard is: {ring()}")
     pg.keyboard.press("Escape"); settle(pg); ok(not pg.is_visible("#dlgKeys"), "Esc closes it")
     pg.keyboard.press("?"); pg.wait_for_selector("#dlgKeys[open]"); ok(True, "the ? key opens it too")
     pg.keyboard.press("?"); settle(pg); ok(not pg.is_visible("#dlgKeys"), "...and ? closes it again")
     pg.keyboard.press("?"); pg.wait_for_selector("#dlgKeys[open]")
     pg.click("#keysClose"); settle(pg); ok(not pg.is_visible("#dlgKeys"), "Close closes it")
+
+    # the focus ring is for moving around with Tab only: after a click, a key (a shortcut) never rings a button or a popup
+    anyring = lambda: pg.evaluate("[...document.querySelectorAll('*')].filter(e => getComputedStyle(e).outlineStyle !== 'none').map(e => e.id || e.tagName + '.' + e.className)")
+    rings = {}
+    for name, act in [("a tab", lambda: pg.click("#tabs [data-tab=games]")), ("a zoom button", lambda: pg.click("#zfit")),
+                      ("a redrawn toggle", lambda: (pg.click("#tgOthers"), pg.click("#tgOthers"))),
+                      ("Settings, opened", lambda: pg.click("#btnSettings")), ("a tick box in Settings", lambda: pg.click("#dlgSettings input[type=checkbox] >> nth=0")),
+                      ("Settings, after closing", lambda: (pg.click("#dlgSettings input[type=checkbox] >> nth=0"), pg.click("#stClose"))),
+                      ("the Delete question", lambda: (pg.hover("#glist .item.game >> nth=1"), pg.click("#glist .item.game >> nth=1 >> [data-act=del]")))]:
+        act(); settle(pg); pg.keyboard.press("x"); settle(pg); rings[name] = anyring()
+    ok(all(r == [] for r in rings.values()), f"no focus ring after a click and a key anywhere: {rings}")
+    pg.keyboard.press("Tab"); ok(anyring() != [], f"...but Tab shows where the keyboard is: {anyring()}")
+    pg.keyboard.press("Escape"); settle(pg)
+    pg.click("#zfit"); settle(pg); was = V("v.paused"); pg.keyboard.press(" "); settle(pg)
+    ok(V("v.paused") != was, "Space after clicking a button plays/pauses (it does not click that button again)")
+    if not V("v.paused"): pg.keyboard.press(" ")
 
     # delete from the list, then the open one
     pg.hover("#glist .item.game >> nth=1"); gid = pg.get_attribute("#glist .item.game >> nth=1", "data-id")
