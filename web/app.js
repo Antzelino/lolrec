@@ -971,7 +971,7 @@ $("#dcDelete").onclick = () => openClipId && deleteClip(openClipId);
 
 /* ============================================================ settings */
 const LIMIT_DEFAULT = {games: 50, gb: 100};
-let stSnap = null, stUsage = null, stBoth = false;
+let stSnap = null, stUsage = null, stBoth = false, stDrives = null, stDrive0 = "";
 const stMode = () => (document.querySelector('#stLimit input[name=limit]:checked') || {}).value || "none";
 
 const msField = sel => Math.round(Number($(sel).value) || 0) / 1000;   // the fields show milliseconds, config stores seconds
@@ -993,7 +993,7 @@ function stFill(s) {
   $("#stMaxGames").value = s.max_games || LIMIT_DEFAULT.games; $("#stMaxGb").value = s.max_total_gb || LIMIT_DEFAULT.gb;
   $("#stAutostart").checked = s.start_with_windows;
   $("#stBefore").value = toMs(s.clip_before_seconds); $("#stAfter").value = toMs(s.clip_after_seconds); $("#stLead").value = toMs(s.seek_lead_seconds);
-  stUsage = s.usage;
+  stUsage = s.usage; stDrive0 = ((s.drives && s.drives.games && s.drives.games.drive) || "").toLowerCase();
   showDrives(s.drives); stPlan = null;
   const v = s.version || {};       // which lolrec this is (for bug reports), quietly in the corner
   $("#stVersion").textContent = v.version ? `v${v.version}` : "version unknown";
@@ -1019,6 +1019,7 @@ function stSync() {
   if (frac != null && frac > 1) text += " Over the limit: the oldest games are deleted after your next recording.";
   if (stBoth && JSON.stringify(f.limit) === JSON.stringify(stSnap && stSnap.limit)) text += " (config.json sets both limits and whichever is reached first applies; choosing one here replaces that.)";
   $("#stUsageText").textContent = text; setMeter($("#stUsageMeter"), frac);
+  limitWarn(f);
   const dirty = !stSnap || JSON.stringify(f) !== JSON.stringify(stSnap);
   $("#stSave").disabled = !dirty;
   if (dirty) $("#stMsg").textContent = "";
@@ -1046,9 +1047,25 @@ function driveNote(el, d, show = true) {
 }
 function showDrives(dr) {
   if (!dr) return;
+  stDrives = dr; if (stUsage) limitWarn(stRead());
   driveNote($("#stLibDrive"), dr.games);
   // the clips' drive only when it is another one than the games'
   driveNote($("#stClipsDrive"), dr.clips, !!dr.clips && (dr.clips.drive || "").toLowerCase() !== (dr.games && dr.games.drive || "").toLowerCase());
+}
+// a size limit bigger than the drive can hold: the drive would fill up before any old game is deleted. Only a warning
+// (other files on the drive come and go); the room is what the games use now plus what is free (if the games folder
+// moves to another drive: what is free there), less 3 GB for the game being recorded - clean-up runs after a game.
+const LIMIT_SPARE = 3e9;
+function limitWarn(f) {
+  const el = $("#stLimitWarn"), d = stDrives && stDrives.games;
+  if (f.limit.mode !== "gb" || !(f.limit.gb > 0) || !d || d.free == null) { el.hidden = true; return; }
+  const here = (d.drive || "").toLowerCase() === stDrive0;
+  const room = Math.max(0, d.free + (here ? stUsage.usedBytes : 0) - LIMIT_SPARE);
+  if (f.limit.gb * 1e9 <= room) { el.hidden = true; return; }
+  const gb = Math.floor(room / 1e9), where = d.drive || "this drive";
+  el.textContent = `${where} only has room for about ${gb} GB of games (${here ? "what they use now plus the free space" : "its free space"}, ` +
+    `minus 3 GB for the game being recorded). It would fill up before old games are deleted: choose ${Math.max(1, gb)} GB or less.`;
+  el.hidden = false;
 }
 const moveRunning = m => !!m && (m.state === "waiting" || m.state === "moving");
 const nWhat = (g, c) => [g ? `${g} game${g === 1 ? "" : "s"}` : "", c ? `${c} clip${c === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");

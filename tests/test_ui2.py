@@ -189,6 +189,22 @@ with sync_playwright() as p:
     pg.fill("#stMaxGames", "1"); ok(pg.is_disabled("#stSave"), "putting the value back greys Save out again")
     pg.check("input[name=limit][value=gb]"); pg.fill("#stMaxGb", "0.00001")
     ok("Over the limit" in pg.inner_text("#stUsageText") and pg.evaluate("document.getElementById('stUsageMeter').classList.contains('over')"), "an exceeded limit is called out in red: " + pg.inner_text("#stUsageText"))
+    ok(pg.is_hidden("#stLimitWarn"), "a small size limit: no warning about the drive")
+    here = pg.evaluate("stDrive0.toUpperCase()")       # 50 GB free on the games' own drive (+ the small test games)
+    pg.evaluate(f"showDrives({{games: {{free: 50e9, total: 1e12, drive: '{here}'}}}})")
+    pg.fill("#stMaxGb", "99999"); warn = pg.inner_text("#stLimitWarn")
+    ok(pg.is_visible("#stLimitWarn") and f"{here} only has room for about 47 GB of games (what they use now plus the free space" in warn
+       and "47 GB or less" in warn,
+       "a size limit bigger than the drive is warned about: " + warn)
+    pg.screenshot(path=str(SHOTS / "ui_settings_limit_warn.png"), clip=pg.locator("#stLimit").bounding_box())
+    pg.fill("#stMaxGb", "40"); ok(pg.is_hidden("#stLimitWarn"), "a limit that fits: the warning goes away")
+    pg.fill("#stMaxGb", "99999"); pg.check("input[name=limit][value=games]")
+    ok(pg.is_hidden("#stLimitWarn"), "only for the size limit"); pg.check("input[name=limit][value=gb]")
+    pg.evaluate("showDrives({games: {free: 50e9, total: 1e12, drive: 'Q:'}})")    # the games folder would move to another drive
+    ok("Q: only has room for about 47 GB of games (its free space" in pg.inner_text("#stLimitWarn"),
+       "a new folder on another drive: only its free space counts: " + pg.inner_text("#stLimitWarn"))
+    pg.click("#stClose"); pg.click("#btnSettings"); pg.wait_for_selector("#dlgSettings[open]"); settle(pg)
+    pg.check("input[name=limit][value=gb]")
     pg.fill("#stMaxGb", "250"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
     saved = json.loads((PROJ / "config.json").read_text()); ok(saved.get("max_games", 0) == 0 and saved["max_total_gb"] == 250, "switching to a size limit clears the games limit")
     ok(pg.is_hidden("#stUsageMeter") is False and "of 250 GB" in pg.inner_text("#stUsageText"), "size usage: " + pg.inner_text("#stUsageText"))

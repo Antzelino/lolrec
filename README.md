@@ -186,7 +186,9 @@ progress shows in the settings and at the bottom left; a message says when it is
 
 - *Keep everything* - nothing is deleted unless you delete it.
 - *Keep the latest N games* - after each recorded game, anything older than the newest N games is deleted.
-- *Use at most N GB* - after each recorded game, the oldest games are deleted until the total is under N GB.
+- *Use at most N GB* - after each recorded game, the oldest games are deleted until the total is under N GB. If N is more than
+  the drive can hold (the games plus its free space, minus 3 GB for the game being recorded), Settings warns you and
+  says how much fits: the drive would fill up before any old game is deleted.
 
 Only one rule can be active, so there is never any doubt about which limit applies. The settings show how much is used right
 now against the rule you picked, and the bottom-left of the window shows the same. The newest game is never deleted, and
