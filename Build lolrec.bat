@@ -20,6 +20,3 @@ if errorlevel 1 (
 )
 
 start "" "%~dp0dist\lolrec.exe"
-echo.
-echo Built and started the new lolrec.
-pause
