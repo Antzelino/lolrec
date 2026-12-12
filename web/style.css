@@ -202,13 +202,24 @@ dialog { will-change: transform; }
 .st-grid { padding: 4px 14px 12px; display: flex; flex-direction: column; gap: 8px; max-height: 70vh; overflow: auto; }
 .st-grid input.wide { width: 100%; }
 .st-folder { display: flex; gap: 6px; align-items: flex-end; }   /* a folder: its field and "Browse..." */
-.st-folder label { flex: 1; }
+.st-folder input { flex: 1; min-width: 0; }
 .st-grid label { flex-wrap: wrap; }
 .st-grid input[type=number] { width: 66px; }     /* five digits plus the up/down arrows */
 .st-line { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }   /* one sentence: no extra gap between its parts */
 .notice { border: 1px solid var(--accent); padding: 8px 10px; }
+.notice.bad { border-color: var(--danger); color: #ee8a85; }
+#stMove .meter { margin-top: 7px; }
+/* a folder's caption, with the free space of its drive at the right: quiet, unless the drive is getting full */
+.st-cap { display: flex; align-items: baseline; gap: 8px; margin-bottom: -2px; }
+.st-cap label { flex: 1; }
+.drive { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.drive .meter { width: 36px; margin: 0; }
+.drive .meter:not(.near):not(.over) i { background: #5a5a62; }
+.drive.near { color: #e0a63c; } .drive.full { color: #ee8a85; }
+#moveStatus { flex-basis: 100%; color: var(--text); }
+#stVersion { font-size: 11px; opacity: .8; }
 
-#toast { position: fixed; right: 18px; bottom: 18px; background: #0c0c0d; border: 1px solid #55555e; padding: 8px 14px; z-index: 50; max-width: 420px; }
+#toast { position: fixed; inset: auto 18px 18px auto; margin: 0; color: var(--text); background: #0c0c0d; border: 1px solid #55555e; padding: 8px 14px; z-index: 50; max-width: 420px; }
 #toast.bad { border-color: var(--danger); }
 
 /* ---------- v2.1 additions ---------- */
@@ -284,6 +295,18 @@ dialog { will-change: transform; }
 #vol::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
 #vol::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #eee; border: 0; }
 .item.clipitem { position: relative; }
+.item .acts { background: var(--panel2); }   /* (the row's own hover colour: it covers the text it sits on) */
+
+/* the shortcuts list: two columns of "key - what it does" */
+#dlgKeys { width: min(600px, 94vw); }
+#dlgKeys .keys-ic { width: 16px; height: 16px; fill: currentColor; color: var(--muted); flex: none; }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; padding: 4px 16px 16px; }
+.keys h3 { margin: 12px 0 6px; }
+.keys dl { display: grid; grid-template-columns: max-content 1fr; gap: 7px 14px; margin: 0; align-items: center; }
+.keys dt { white-space: nowrap; color: var(--muted); font-size: 12px; }
+.keys dd { margin: 0; }
+kbd { display: inline-block; min-width: 22px; padding: 0 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 3px;
+      background: var(--panel2); color: var(--text); font: 600 12px/18px "Segoe UI", system-ui, sans-serif; text-align: center; }
 
 /* settings polish */
 fieldset { border: 1px solid var(--line); padding: 8px 12px 10px; margin: 6px 0 0; display: flex; flex-direction: column; gap: 7px; }
@@ -292,9 +315,8 @@ input[type=radio] { accent-color: var(--accent); }
 input[type=checkbox] { accent-color: var(--accent); }
 .usage { font-size: 12px; color: var(--text); }
 .usage.dim { color: var(--muted); }
-#toast { display: flex; gap: 10px; align-items: center; }
+#toast:popover-open { display: flex; gap: 10px; align-items: center; }
 #toast .grow { min-width: 0; }
-#toast[hidden] { display: none; }
 .btn.primary:disabled { background: var(--panel2); border-color: var(--line); color: var(--muted); }
 
 /* resizable panes */
@@ -310,9 +332,8 @@ body.dragging, body.dragging * { user-select: none !important; }
 body.dragging.dx, body.dragging.dx * { cursor: col-resize !important; }
 body.dragging.dy, body.dragging.dy * { cursor: row-resize !important; }
 
-/* short windows: give up the help line and let the two flexible panes get smaller, so there is still never a scrollbar */
+/* short windows: let the two flexible panes get smaller, so there is still never a scrollbar */
 @media (max-height: 700px) {
-  #help { display: none; }
   #main > #stage { min-height: 64px; }
 }
 

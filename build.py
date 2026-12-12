@@ -12,6 +12,7 @@ pick another one. Nothing else is installed or written, except what lolrec does 
 from __future__ import annotations
 
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -66,10 +67,17 @@ def main(argv=None) -> int:
     STAGE.mkdir(parents=True)
     shutil.copy2(ffmpeg, STAGE / "ffmpeg.exe")
     write_ico(STAGE / "lolrec.ico")
-    # tells lolrec.exe which Temp folders are its own leftovers, and says in its log which build it is
-    commit = subprocess.run(["git", "describe", "--always", "--dirty"], cwd=HERE, capture_output=True, text=True)
-    (STAGE / "lolrec.marker").write_text(f"lolrec built {time.strftime('%Y-%m-%d %H:%M')}"
-                                         + (f", commit {commit.stdout.strip()}" if commit.returncode == 0 else ""))
+    # tells lolrec.exe which Temp folders are its own leftovers
+    built = time.strftime("%Y-%m-%d %H:%M")
+    (STAGE / "lolrec.marker").write_text(f"lolrec built {built}")
+    # the version it shows in Settings and writes in its log (lolrec/version.py): its users have no git to ask
+    from lolrec.version import from_git
+    try:
+        ver = from_git()
+    except Exception as e:
+        print(f"Note: git could not say the version ({e}); the exe will say 'unknown'.")
+        ver = {"version": None}
+    (STAGE / "version.json").write_text(json.dumps({**ver, "built": built}))
 
     sep = ";"
     cmd = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--noconsole",
@@ -78,6 +86,7 @@ def main(argv=None) -> int:
            "--add-data", f"{HERE / 'web'}{sep}web",
            "--add-binary", f"{STAGE / 'ffmpeg.exe'}{sep}.",
            "--add-data", f"{STAGE / 'lolrec.marker'}{sep}.",
+           "--add-data", f"{STAGE / 'version.json'}{sep}.",
            *[a for m in EXCLUDE for a in ("--exclude-module", m)],
            str(HERE / "app.pyw")]
     print("Building dist/lolrec.exe (a minute or two)...")
@@ -85,7 +94,8 @@ def main(argv=None) -> int:
         print("The build failed (see above).")
         return 1
     exe = DIST / f"{NAME}.exe"
-    print(f"\nDone: {exe}  ({exe.stat().st_size / 1e6:.1f} MB; ffmpeg inside is {ffmpeg.stat().st_size / 1e6:.1f} MB)")
+    print(f"\nDone: {exe}, version {ver.get('version') or 'unknown'}  ({exe.stat().st_size / 1e6:.1f} MB; ffmpeg inside is "
+          f"{ffmpeg.stat().st_size / 1e6:.1f} MB)")
     return 0
 
 

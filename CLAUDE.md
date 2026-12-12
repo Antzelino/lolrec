@@ -69,6 +69,15 @@ every point is answered (fixed, or explained why not).
   (`<games>/<id>.mp4`, `<clips>/<name>.mp4`); records and thumbnails are in `config.DATA/library/{games,clips}`. A record is
   shown only while its video is in the current folder (found by name, else by size = renamed). `adopt_old_games` /
   `clips.adopt_old_clips` move the pre-Dec-2026 layout (`<id>/game.json` + `video.mp4`; clip `.json`/`.jpg` beside the video).
+- `lolrec/move.py` - a new games/clips folder in Settings **moves lolrec's own videos there** (never other files). Same drive:
+  rename; another drive: copy all (`*.lolrec-move` until complete), then switch config.json, then delete the originals; a
+  failure (or a crash: journal `cache/moving.json`, `recover()` at start) undoes it before the switch. Checks room first
+  (+1 GB), waits while a game is recorded or a clip made, rescans afterwards; deleting/renaming/new clips are refused while
+  `storage.MOVING` is set. A game that ends after the switch is saved in the new folder (`Session._store_video`).
+- `lolrec/version.py` - the version is `0.<number of commits>` (`+` = uncommitted changes), from git when run from source,
+  from `version.json` that `build.py` puts into the exe. Shown in the Settings corner, the tray menu, `/api/status`, the log's first line.
+- Low disk space: `Watcher.check_space` notifies (tray) when the games drive has < 20 GB / < 3 GB free, at the recorder's start
+  and after each saved game (never mid-game), once per level; the same marks as the Settings drive note.
 - `lolrec/clips.py`, `ffmpegutil.py` - frame-accurate clip export (ffmpeg bundled via imageio-ffmpeg). Balanced/Best are CRF with a
   bitrate ceiling taken from that stretch of the recording; "fit under N MB" is a limit, not a goal (two-pass only if needed).
 - `lolrec/icons.py` - champion icons from Riot Data Dragon, cached in `cache/` by the server (the browser never contacts Riot).
@@ -103,6 +112,9 @@ every point is answered (fixed, or explained why not).
 - The window behaves like an app: `app.js` blocks the browser's right-click menu, shortcuts (except copy/paste/select/undo, zoom,
   F5), dragging (except clips) and drops; `winsys.prepare_window_profile` turns off Edge's selection pop-up in the window's profile.
 - The viewer has no native video controls (own Play/Mute/volume). Volume never affects exports.
+- The shortcuts are not on screen: the keyboard button at the right of the player controls (or `?`) opens `#dlgKeys`.
+- Row actions (Delete, Copy file on game/clip rows) are 24px icon-only buttons (`iconBtn` in app.js, bin/copy symbols in
+  index.html) with the name as tooltip; header and dialog buttons keep their words.
 - Buttons (owner's choices): two heights, 28px and 24px (`.sm`); every label sits in `<span class="t">` (app.js `label()`) so
   capitals are centred at every zoom (`tests/test_buttons.py` measures pixels). Measure zoom only with a really zoomed Edge
   (`--force-device-scale-factor`, same pixels as Ctrl +); Playwright's `device_scale_factor` places text differently and has

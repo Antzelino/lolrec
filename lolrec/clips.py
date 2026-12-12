@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .ffmpegutil import find_ffmpeg, probe, run_ffmpeg
-from .storage import CLIPS_DB, VideoFolder, find_game, library_path, plain_name
+from .storage import CLIPS_DB, MOVING, VideoFolder, find_game, library_path, plain_name
 from .util import log, read_json, test_desktop, write_json_atomic
 from .winsys import recycle
 
@@ -277,6 +277,8 @@ def _run_job(job, cfg, src, game, start, end, name, quality, fps):
 
 def start_clip(cfg, game_id, start, end, name, quality) -> str:
     """Validate the request and start encoding in a background thread. Returns a job id."""
+    if MOVING.is_set():
+        raise ClipError("Your videos are being moved to the new folder - make the clip when that is done.")
     if not find_ffmpeg():
         raise ClipError("ffmpeg was not found - restart lolrec (Quit in its tray menu, then start it again): it installs a copy automatically.")
     lib = library_path(cfg)

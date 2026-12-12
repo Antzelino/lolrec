@@ -14,9 +14,10 @@ from pathlib import Path
 from . import proc, status
 from .analyzers import ANALYSIS_VERSION, champion_kills, run_all
 from .capture import Capture
+from .config import load_config
 from .ffmpegutil import probe
 from .names import game_mode_name
-from .storage import game_record_path, save_game
+from .storage import game_record_path, same_folder, save_game
 from .util import log, norm, short_error
 
 
@@ -296,7 +297,20 @@ class Session:
         self._save("complete")
         self._report()
 
+    @staticmethod
+    def _games_folder():
+        try:
+            return load_config()["library_dir"]
+        except BaseException:
+            return None
+
     def _store_video(self, src: Path) -> Path:
+        now = self._games_folder()
+        if now and not same_folder(now, self.library):   # changed in Settings while the game was on (lolrec/move.py)
+            log(f"The games folder was changed during the game: saving it in {now}.")
+            self.library = Path(now)
+            self.library.mkdir(parents=True, exist_ok=True)
+            self.game["folder"] = str(self.library)
         dest = self.library / f"{self.id}.mp4"
         shutil.move(str(src), str(dest))
         return dest

@@ -163,6 +163,11 @@ try:
     ok("LoL Recorder" in html and requests.get(BASE + "/static/app.js").status_code == 200
        and requests.get(BASE + "/static/style.css").status_code == 200, "the web viewer files are inside the exe")
     ok(requests.get(BASE + "/api/config").json().get("ffmpeg") is True, "it has its own ffmpeg")
+    import re
+    from lolrec.version import from_git
+    want = from_git()["version"]
+    ok(status().get("version") == want and re.search(rf"lolrec started: version {re.escape(want)} \(lolrec\.exe built [\d-]+ [\d:]+, commit \w+", log_text()),
+       f"it carries its own version ({want}, git is not asked), and its log names it")
     # (the app answers a moment before it has opened the viewer, a thread of its own does that)
     wait(lambda: DESKTOP_LOG.is_file() and "open-viewer" in DESKTOP_LOG.read_text(encoding="utf-8"), 20, "the viewer to be opened")
     desk = DESKTOP_LOG.read_text(encoding="utf-8")

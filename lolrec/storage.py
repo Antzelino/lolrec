@@ -22,6 +22,7 @@ GAMES_DB = DATA / "library" / "games"
 CLIPS_DB = DATA / "library" / "clips"
 _cache: dict = {}
 _adopting = threading.Lock()
+MOVING = threading.Event()     # the videos are being moved to new folders (lolrec/move.py): nothing may be deleted or renamed
 STALE_RECORDING_SECONDS = 300  # a game's record is re-saved every 30 s while recording
 
 

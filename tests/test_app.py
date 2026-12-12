@@ -36,6 +36,8 @@ try:
        "packages already installed: checked once, pip is not run")
     ok(LOG.is_file() and "lolrec started" in log_text() and f"Viewer running at http://127.0.0.1:{PORT}" in log_text(),
        "everything is written to logs/lolrec.log")
+    import re
+    ok(re.search(r"lolrec started: version 0\.\d+\+? \(from source, commit \w+", log_text()) is not None, "the log says which version it is")
     s = status()
     ok(s["app"] == "lolrec" and s["recorder"] is True and s["warning"] is None, f"status: {s}")
 

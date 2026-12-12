@@ -104,7 +104,9 @@ def states(pg):
     yield "clip window"
     pg.click("#dcRename")
     yield "clip window, renaming"
-    pg.evaluate("document.getElementById('dlgClip').close()")
+    pg.evaluate("document.getElementById('dlgClip').close(); showKeys()")
+    yield "shortcuts"
+    pg.evaluate("document.getElementById('dlgKeys').close()")
     with pg.expect_response("**/api/clips"):   # opening the tab draws the list again: wait for that, or it redraws while we measure
         pg.click("#tabs button[data-tab=clips]")
     settle(pg)
@@ -131,6 +133,11 @@ with sync_playwright() as p:
         pad = pg.evaluate("[...document.querySelectorAll('.tog')].map(b => { const t = b.querySelector('.t').getBoundingClientRect(), r = b.getBoundingClientRect(); return [t.left - r.left - 15, r.right - t.right - 1]; })")
         ok(all(abs(l - r) < 0.6 for l, r in pad), f"filter buttons have the same space before the square as after the number: {pad[:2]}")
         ok(pg.evaluate("['#zin', '#zout'].every(s => document.querySelector(s + ' svg.bi') && !document.querySelector(s).textContent.trim())"), "zoom out / in are drawn icons")
+        # the rows' Delete / Copy file: small squares with an icon in the middle (exactly, at 100 %)
+        pg.add_style_tag(content=".item .acts{display:flex!important}")
+        sq = pg.evaluate("""[...document.querySelectorAll('.item .acts .btn')].map(b => { const r = b.getBoundingClientRect(), i = b.querySelector('svg').getBoundingClientRect();
+            return [r.width, r.height, i.left - r.left - (r.right - i.right), i.top - r.top - (r.bottom - i.bottom)]; })""")
+        ok(sq and all(q == [24, 24, 0, 0] for q in sq), f"the rows' icon buttons are 24 x 24, the icon centred: {sq[:2]}")
         look = "(() => { const c = getComputedStyle(document.getElementById('stSave')); return [c.borderTopColor, c.filter, c.cursor]; })()"
         pg.click("#btnSettings"); pg.wait_for_selector("#stSave:disabled"); settle(pg); pg.mouse.move(0, 0)
         idle = pg.evaluate(look); pg.hover("#stSave", force=True); over = pg.evaluate(look)
@@ -188,7 +195,7 @@ with sync_playwright() as p:
         # change measures what the old one did)
         print(f"({len(every)} measurements, fingerprint {__import__('hashlib').sha1(repr(every).encode()).hexdigest()[:12]})")
         # nothing may drop out unnoticed: every fixed button of the page, and the ones made on the fly, were really measured
-        need = static | {("clips tab", "copy"), ("clips tab", "del"), ("pop-up message", "btn sm"), ("clip window, renaming", "box:dcName"), "stCleanNow"}
+        need = static | {("pop-up message", "btn sm"), ("clip window, renaming", "box:dcName"), "stCleanNow"}
         missing = need - seen
         ok(not missing, f"at {int(scale * 100)}% zoom every button was measured, also in the Clips tab and the pop-up message: {sorted(map(str, missing))}")
         ok(count > 60 and boxes > 15 and not bad, f"at {int(scale * 100)}% zoom the text sits in the middle of all {count} measured buttons and {boxes} boxes: {len(bad)} off {sorted(set((s, n, t, bt) for s, n, t, bt, h in bad), key=str)[:6]}")

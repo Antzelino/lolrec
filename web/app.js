@@ -4,6 +4,8 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const enc = encodeURIComponent;
 const label = s => `<span class="t">${s}</span>`;   // every button's text (see .btn in style.css)
+// a small square button with only an icon (the rows' Delete / Copy file): what it does is its tooltip
+const iconBtn = (act, ic, title, cls = "") => `<button class="btn sm icbtn icon-only${cls}" data-act="${act}" title="${title}" aria-label="${title}"><svg class="bi bi-lg" aria-hidden="true"><use href="#i-${ic}"/></svg></button>`;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -34,8 +36,10 @@ function toast(msg, bad = false, actions = []) {
     const b = document.createElement("button"); b.className = "btn sm"; b.innerHTML = label(esc(a.label));
     b.onclick = () => { a.fn(); }; t.append(b);
   }
-  t.hidden = false; clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.hidden = true, bad ? 7000 : actions.length ? 12000 : 3500);
+  // (shown again = put on top again, also over a dialog that was opened since)
+  if (t.matches(":popover-open")) t.hidePopover();
+  t.showPopover(); clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.hidePopover(), bad ? 7000 : actions.length ? 12000 : 3500);
 }
 
 function fmtClock(sec, dec = 0) {
@@ -171,7 +175,7 @@ async function loadGames() {
       ${icon(g.champion || "", "champion", 44)}
       <div class="body">
         <div class="r1"><span class="champ">${esc(g.champion || "Unknown")}</span><span class="res ${cls}">${esc(status)}</span>${badge}<span class="kda">${esc(g.kda || "")}</span></div>
-        <div class="r2"><span class="sub">${second}</span><span class="acts"><button class="btn sm danger" data-act="del">${label("Delete")}</button></span></div>
+        <div class="r2"><span class="sub">${second}</span><span class="acts">${iconBtn("del", "bin", "Delete", " danger")}</span></div>
       </div></div>`;
   }).join("") || '<div class="item sub">No games recorded yet.</div>';
   if (typeof refitSide === "function") refitSide();
@@ -272,7 +276,11 @@ async function openGame(id, seekG) {
   document.querySelectorAll("#glist .item").forEach(e => e.classList.toggle("sel", e.dataset.id === id));
   renderHeader();
   const nv = $("#novideo");
-  if (g.video) {
+  if (g.video && moveBusy) {
+    unloadVideo(); video.style.display = "none"; nv.hidden = false;
+    nv.textContent = "Your videos are being moved to the new folder. This one plays again when that is done.";
+    fitView();
+  } else if (g.video) {
     nv.hidden = true; video.style.display = "";
     video.src = `/api/games/${enc(id)}/video`;
     [S.v0, S.v1] = [0, Math.max(1, g.duration || 1)]; S.fitPending = true;
@@ -733,6 +741,7 @@ const k0 = e => (e.key || "").toLowerCase();
 document.addEventListener("keydown", e => {
   const isText = ["SELECT", "TEXTAREA"].includes(e.target.tagName) || (e.target.tagName === "INPUT" && e.target.type !== "range");
   if (isText || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "?" && !document.querySelector("dialog[open]")) { e.preventDefault(); return showKeys(); }
   if (e.target.id === "vol" && k0(e) !== "m") return;          // on the volume slider only M is ours (arrows/Home/End move it)
   if (document.querySelector("dialog[open]") && !e.target.closest("dialog")) return;
   if (document.querySelector("dialog[open]")) return;
@@ -751,6 +760,11 @@ document.addEventListener("keydown", e => {
   else if (k === "i" || k === "I") markClip("a");
   else if (k === "o" || k === "O") markClip("b");
 });
+
+// the shortcuts list (a button by the player controls, or the ? key)
+function showKeys() { $("#dlgKeys").showModal(); $("#keysClose").focus(); }
+$("#btnKeys").onclick = e => { e.currentTarget.blur(); showKeys(); };
+$("#keysClose").onclick = () => $("#dlgKeys").close();
 
 /* ============================================================ clips: range + export */
 function minGap() { return Math.max(0.1, 2 / fps()); }
@@ -883,7 +897,7 @@ async function loadClips() {
     <div><div class="champ">${esc(c.name)}</div>
     <div class="sub">${fmtClock(c.duration)} &middot; ${fmtBytes(c.bytes)}${c.champion ? " &middot; " + esc(c.champion) : ""}</div>
     <div class="sub">${esc((c.createdAt || "").replace("T", " ").slice(0, 16))}</div></div>
-    <span class="acts"><button class="btn sm" data-act="copy">${label("Copy file")}</button><button class="btn sm danger" data-act="del">${label("Delete")}</button></span></div>`).join("")
+    <span class="acts">${iconBtn("copy", "copy", "Copy file")}${iconBtn("del", "bin", "Delete", " danger")}</span></div>`).join("")
     || '<div class="item sub">No clips yet. Pick a marker and press "Clip", or press I / O while watching.</div>';
   refitSide();
 }
@@ -980,10 +994,17 @@ function stFill(s) {
   $("#stAutostart").checked = s.start_with_windows;
   $("#stBefore").value = toMs(s.clip_before_seconds); $("#stAfter").value = toMs(s.clip_after_seconds); $("#stLead").value = toMs(s.seek_lead_seconds);
   stUsage = s.usage;
-  const u = s.usage;
-  $("#stLibNote").textContent = `${u.games} game${u.games === 1 ? "" : "s"} use${u.games === 1 ? "s" : ""} ${fmtBytes(u.usedBytes)} here; ${fmtBytes(u.freeBytes)} free of ${fmtBytes(u.totalBytes)} on this drive. If you change the folder, games and clips already saved stay in the old one.`;
+  showDrives(s.drives); stPlan = null;
+  const v = s.version || {};       // which lolrec this is (for bug reports), quietly in the corner
+  $("#stVersion").textContent = v.version ? `lolrec ${v.version}` : "lolrec (version unknown)";
+  $("#stVersion").title = v.version ? [v.commit && `commit ${v.commit}`, v.built && `built ${v.built}`, v.changed && "with changes not committed yet"].filter(Boolean).join(", ") : "";
   $("#stFfmpeg").textContent = s.ffmpeg ? "" : "ffmpeg was not found - clips cannot be made. Restart lolrec (Quit in its tray menu, then start it again): it installs it.";
-  stSnap = stRead(); stSync();
+  if (moveRunning(s.move)) {    // a move is on its way: the fields show where to, and wait for it
+    const m = s.move, follows = m.clipsDir.toLowerCase() === (m.library.replace(/[\\/]+$/, "") + "\\clips").toLowerCase();
+    $("#stLib").value = m.library; $("#stClips").value = follows ? "" : m.clipsDir;
+  }
+  stSnap = stRead(); stSync(); showMove(moveRunning(s.move) ? s.move : null);
+  if (moveRunning(s.move)) folderChanged();     // (the free space where they go)
 }
 // enable only the field that belongs to the chosen limit, redraw the "currently used" line, grey out Save when nothing changed
 function stSync() {
@@ -1009,13 +1030,107 @@ $("#dlgSettings").addEventListener("input", e => {
 });
 $("#dlgSettings").addEventListener("change", stSync);
 
+/* ------------------------------------------------ the folders: free space by each one, and moving what is in them
+   Changing a folder moves lolrec's games / clips there when you save (lolrec/move.py). While you type, the note under the
+   fields says what would move and whether it fits; while it moves, how far it is (here and under the list on the left). */
+const near = d => d.free < 20e9, full = d => d.free < 3e9;      // (a game takes about 2 GB an hour)
+function driveNote(el, d, show = true) {
+  if (!show || !d || d.free == null) { el.hidden = true; return; }
+  el.hidden = false; el.className = "drive" + (full(d) ? " full" : near(d) ? " near" : "");
+  el.querySelector(".v").textContent = `${fmtBytes(d.free)} free`;
+  const bar = el.querySelector(".meter");
+  bar.firstElementChild.style.width = clamp((d.total ? 1 - d.free / d.total : 0) * 100, 0, 100) + "%";
+  bar.classList.toggle("over", full(d)); bar.classList.toggle("near", near(d) && !full(d));
+  el.title = `${fmtBytes(d.free)} free of ${fmtBytes(d.total)}${d.drive ? " on " + d.drive : ""}` +
+    (near(d) ? ". The drive is getting full: a game takes about 2 GB an hour." : "");
+}
+function showDrives(dr) {
+  if (!dr) return;
+  driveNote($("#stLibDrive"), dr.games);
+  // the clips' drive only when it is another one than the games'
+  driveNote($("#stClipsDrive"), dr.clips, !!dr.clips && (dr.clips.drive || "").toLowerCase() !== (dr.games && dr.games.drive || "").toLowerCase());
+}
+const moveRunning = m => !!m && (m.state === "waiting" || m.state === "moving");
+const nWhat = (g, c) => [g ? `${g} game${g === 1 ? "" : "s"}` : "", c ? `${c} clip${c === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+let stPlan = null, folderAsk = 0, folderTimer = 0;
+function folderChanged() {      // (a moment after the last key, so that typing a path does not ask at every letter)
+  clearTimeout(folderTimer);
+  folderTimer = setTimeout(async () => {
+    const f = stRead(), mine = ++folderAsk;
+    let r; try { r = await api(`/api/folders?library_dir=${enc(f.lib)}&clips_dir=${enc(f.clips)}`); } catch { return; }
+    if (mine !== folderAsk || !$("#dlgSettings").open) return;
+    showDrives(r.drives); stPlan = r.plan;
+    if (!moveRunning(r.move)) showMove(null);
+  }, 250);
+}
+for (const id of ["#stLib", "#stClips"]) $(id).addEventListener("input", folderChanged);
+// what saving would move (or how far the move is)
+function showMove(m) {
+  const box = $("#stMove"), text = $("#stMoveText"), bar = $("#stMoveMeter");
+  const running = moveRunning(m), busyNow = running;
+  for (const id of ["#stLib", "#stClips", "#stLibPick", "#stClipsPick"]) $(id).disabled = busyNow;
+  box.classList.remove("bad"); bar.hidden = true;
+  if (running) {
+    const what = nWhat(m.games, m.clips);
+    if (m.state === "waiting") text.textContent = `Waiting for the game to end (or the clip to be made), then lolrec moves your ${what} to the new folder.`;
+    else {
+      text.textContent = `Moving ${what} to the new folder... ${fmtBytes(m.done)} of ${fmtBytes(m.bytes)}`;
+      bar.hidden = false; bar.firstElementChild.style.width = clamp(m.bytes ? m.done / m.bytes * 100 : 0, 0, 100) + "%";
+    }
+    box.hidden = false; return;
+  }
+  if (m && m.state === "error") { text.textContent = "Could not move the videos: " + m.error; box.classList.add("bad"); box.hidden = false; return; }
+  const p = stPlan;
+  if (!p || p.error || !(p.games || p.clips)) { box.hidden = true; return; }
+  box.hidden = false;
+  if (p.short) {
+    box.classList.add("bad");
+    text.textContent = `Not enough room there for your ${nWhat(p.games, p.clips)}: they need ${fmtBytes(p.short.need)} (with room for the next game), and ${fmtBytes(p.short.free)} is free.`;
+    return;
+  }
+  text.textContent = `Saving moves your ${nWhat(p.games, p.clips)} (${fmtBytes(p.bytes)}) to the new folder.` +
+    (p.copyBytes ? " It is another drive, so this can take a few minutes; it waits while a game is being recorded." : "");
+}
+// the move runs on in the background: follow it until it is done (also with Settings closed)
+let movePoll = 0, moveBusy = false;
+function followMove() {
+  if (movePoll) return;
+  const step = async () => {
+    let m; try { m = await api("/api/move"); } catch { movePoll = setTimeout(step, 2000); return; }
+    const line = $("#moveStatus");
+    if (moveRunning(m)) {
+      if (m.state === "moving" && !moveBusy) {        // let go of the videos: Windows cannot move a file that is open
+        moveBusy = true;
+        if ($("#dlgClip").open) $("#dlgClip").close();
+        if (S.cur) openGame(S.cur.id);
+      }
+      line.hidden = false;
+      line.textContent = m.state === "waiting" ? "Moving the videos after this game..." : `Moving the videos... ${Math.round(m.bytes ? m.done / m.bytes * 100 : 0)}%`;
+      if ($("#dlgSettings").open) showMove(m);
+      movePoll = setTimeout(step, 500); return;
+    }
+    movePoll = 0; line.hidden = true; moveBusy = false;
+    if (m.state === "done") toast(`Moved ${nWhat(m.games, m.clips)} to the new folder.` + (m.leftover ? ` ${m.leftover} could not be deleted from the old folder (in use): you can delete them there yourself.` : ""), !!m.leftover);
+    else if (m.state === "error") toast("Could not move the videos: " + m.error, true);
+    await afterMove(m);
+  };
+  movePoll = setTimeout(step, 300);
+}
+async function afterMove(m) {
+  const id = S.cur && S.cur.id;
+  if ($("#dlgSettings").open) { try { stFill(await api("/api/settings")); } catch {} if (m.state === "error") showMove(m); }
+  try { S.cfg = Object.assign(S.cfg, await api("/api/config")); await refreshLists(); } catch {}
+  loadClips();
+  if (S.games.some(g => g.id === id)) await openGame(id); else if (S.games.length) await openGame(S.games[0].id); else clearGame();
+}
+
 // "Browse...": Windows' own folder window (opened by lolrec on this PC - a web page cannot get a folder's path itself)
 async function pickFolder(what) {
   const field = $(what === "clips" ? "#stClips" : "#stLib"), buttons = [$("#stLibPick"), $("#stClipsPick")];
   buttons.forEach(b => b.disabled = true);
   try {
     const {path} = await api("/api/pick-folder", {method: "POST", body: {what, start: field.value.trim() || field.placeholder}});
-    if (path) { field.value = path; stSync(); }
+    if (path) { field.value = path; stSync(); folderChanged(); }
   } catch (e) { $("#stMsg").textContent = e.message; }
   buttons.forEach(b => b.disabled = false);
 }
@@ -1027,6 +1142,7 @@ async function openSettings() {
   stFill(s);
   $("#stMsg").textContent = ""; $("#stPlan").hidden = true;
   $("#dlgSettings").showModal(); showCleanupPlan();
+  if (moveRunning(s.move)) followMove();
 }
 async function showCleanupPlan() {
   try {
@@ -1055,11 +1171,11 @@ function closeOnBackdrop(dlg) {
   dlg.addEventListener("mousedown", e => { downOutside = e.target === dlg && outside(e); });
   dlg.addEventListener("mouseup", e => { if (downOutside && e.target === dlg && outside(e)) dlg.close(); downOutside = false; });
 }
-closeOnBackdrop($("#dlgSettings")); closeOnBackdrop($("#dlgClip")); closeOnBackdrop($("#dlgAsk"));
+closeOnBackdrop($("#dlgSettings")); closeOnBackdrop($("#dlgClip")); closeOnBackdrop($("#dlgAsk")); closeOnBackdrop($("#dlgKeys"));
 
 $("#stSave").onclick = async () => {
   const f = stRead(), body = {
-    library_dir: f.lib, clips_dir: f.clips,
+    ...($("#stLib").disabled ? {} : {library_dir: f.lib, clips_dir: f.clips}),     // (not while they are being moved)
     clip_before_seconds: f.before, clip_after_seconds: f.after, seek_lead_seconds: f.lead,
     start_with_windows: f.autostart,
   };
@@ -1069,14 +1185,22 @@ $("#stSave").onclick = async () => {
     body.max_total_gb = f.limit.mode === "gb" ? f.limit.gb : 0;
   }
   $("#stSave").disabled = true;
+  const moves = !$("#stLib").disabled && (f.lib !== stSnap.lib || f.clips !== stSnap.clips) && !(stPlan && stPlan.short);
+  if (moves) { unloadVideo(); await sleep(300); }     // Windows will not move a file that is still open
   try {
     const s = await api("/api/settings", {method: "POST", body});
+    stPlan = null;
     stFill(s);                                     // shows what is really stored; Save stays grey until you change something
-    $("#stMsg").textContent = "Saved.";
+    $("#stMsg").textContent = moveRunning(s.move) ? "Saved. The folders change when the videos are there." : "Saved.";
+    if (moveRunning(s.move)) followMove();
+    else if (moves && S.cur) await openGame(S.cur.id);
     S.cfg = Object.assign(S.cfg, await api("/api/config"));
     await refreshLists(); loadClips(); showCleanupPlan();
     if (S.cur && !S.games.some(g => g.id === S.cur.id)) S.games.length ? openGame(S.games[0].id) : clearGame();
-  } catch (e) { $("#stMsg").textContent = e.message; stSync(); $("#stMsg").textContent = e.message; }
+  } catch (e) {
+    $("#stMsg").textContent = e.message; stSync(); $("#stMsg").textContent = e.message;
+    if (moves && S.cur) await openGame(S.cur.id);
+  }
 };
 /* ============================================================ start */
 (async () => {
@@ -1087,6 +1211,7 @@ $("#stSave").onclick = async () => {
   requestAnimationFrame(tick);
   setInterval(() => { if (!document.hidden) refreshLists().catch(() => {}); }, 10000);
   loadStatus(); setInterval(() => { if (!document.hidden) loadStatus(); }, 3000);
+  api("/api/move").then(m => moveRunning(m) && followMove()).catch(() => {});   // (a move started before the page was opened)
 })();
 
 

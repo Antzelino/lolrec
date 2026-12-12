@@ -92,6 +92,7 @@ SUITES = {
     "export": Suite("plain"),                   # clip export: no quality or size limit makes a clip much bigger than the recording
     "logic": Suite("plain"),                  # multikills as the game counts them; config.json holds only your own choices
     "package": Suite("plain", reuse=True),                  # build.py makes lolrec.exe; it runs alone in an empty folder, records, clips
+    "move": Suite("plain"),                   # a new games / clips folder: the videos move there, and nothing gets lost
 }
 FIXTURE_SLOT = 99                # where fixture.py makes the fake game library
 # children print champion names etc.; make them UTF-8 whatever Python/Windows locale runs them

@@ -8,6 +8,7 @@ import copy
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 
 from .util import read_text, write_text_atomic
@@ -95,9 +96,13 @@ def _read_raw() -> dict:
         raise SystemExit(f"config.json is not valid JSON: {e}\n(Tip: use / instead of \\ in paths.)")
 
 
-def _resolve(p: str) -> Path:
+def resolve(p: str) -> Path:
+    """A folder from config.json or Settings as a full path (relative = in the data folder)."""
     path = Path(os.path.expanduser(p))
     return path if path.is_absolute() else DATA / path
+
+
+_resolve = resolve
 
 
 def _same_path(a: str, b: Path) -> bool:
@@ -167,7 +172,11 @@ def load_config() -> dict:
     return cfg
 
 
+_updating = threading.Lock()
+
+
 def update_config(updates: dict) -> dict:
     """Merge `updates` into config.json (keeping everything else) and return the new full config."""
-    _write(_only_changes(_merge(_read_raw(), updates)))
+    with _updating:      # (Settings and a move of the videos finishing at the same moment)
+        _write(_only_changes(_merge(_read_raw(), updates)))
     return load_config()

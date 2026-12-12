@@ -74,8 +74,11 @@ the taskbar to always see it): a dark tile with a gold ring. The dot in the midd
 recorded**; hover it to see what lolrec is doing.
 - **Click** it to open lolrec's window (if it is already open, it comes to the front).
 - **Right-click** for the menu: *Open lolrec*, what it is doing right now, *Start with Windows*, *Open log*, *Save logs for support*,
-  *Quit lolrec*.
+  the version (greyed out, e.g. *lolrec 0.31*) and *Quit lolrec*.
   Quitting also closes lolrec's window. Quitting during a game asks first, and saves the game as far as it was recorded.
+- **When the games drive is getting full** (under 20 GB free, about 10 hours of games) a notification says so, between games
+  (when lolrec starts and after each saved game, never in the middle of one), and again more urgently under 3 GB - so a game is
+  never lost to a full disk. It is said once, not after every game.
 
 **Start lolrec.bat** (or `lolrec.exe`) starts lolrec if it isn't running, or just opens its window
 if it is - there is only ever one lolrec running. Closing the window does not stop lolrec: it keeps recording from the tray.
@@ -104,7 +107,7 @@ when the game's API answers, about 1 second in. Setup installs it.)
 
 **History** (left): newest first. Each row shows your champion's icon, the champion, Win/Lose and your score (K/D/A) first;
 the mode, date, length and file size are the smaller grey line, and your best multikill is the one gold badge. Hover a row
-for *Delete*. All games are kept until you delete them or a limit from Settings is reached (see below).
+for a small bin icon (*Delete*; every icon button says what it does when you point at it). All games are kept until you delete them or a limit from Settings is reached (see below).
 The mode is shown by its real name: League reports internal code names (ARAM Mayhem is `KIWI`, Arena is `CHERRY`), and lolrec
 translates them with a list in `lolrec/names.py`. A mode not on the list yet shows its code; add one line there to name it.
 Every game mode is recorded; there is no mode filter.
@@ -149,7 +152,8 @@ icon, or several for a multikill). Your own events read "You killed Ahri", "Zed 
 
 **Keys**: `N` / `P` next / previous marker (`P` before the first marker goes to the start, `N` after the last goes to the end),
 `,` and `.` step one frame, `I` / `O` set clip start / end, `C` clips the highlighted event, arrows skip 5 s, Space
-plays/pauses, `M` mutes, `F` is fullscreen.
+plays/pauses, `M` mutes, `F` is fullscreen. You don't have to remember them: the keyboard button at the right end of the
+player controls (or the `?` key) shows them all, with what the mouse does on the timeline.
 
 **Resizing**: drag the thin bar between the left column (History / Clips) and the main area to make the column wider or narrower
 (double-click resets it). It can't get narrower than the width where its widest row still fits completely, so nothing is cut off and there is no sideways scrollbar. Drag the small handle above *Events* to make the list taller or shorter (never shorter than three rows); the video always takes the
@@ -161,7 +165,8 @@ bigger than it; a clip cannot look better than the recording), or *Fit under N M
 *Best* clip if that is small enough, else it is squeezed to fit) - and press **Create clip**. When it is done the clip panel closes by itself and a message offers *Show in folder* and
 *Copy file*; press **Clip** again to make another one. *Close* just closes the panel without making anything. Clips are re-encoded, so they start and end on the exact frames you chose. They go to the
 clips folder, show up in the **Clips** tab, and have *Show in folder*, *Copy file* (puts the file on the Windows clipboard so
-you can paste it into Discord with Ctrl+V - untested on a real Windows machine so far) and *Delete* (hover a clip in the list, or open it).
+you can paste it into Discord with Ctrl+V - untested on a real Windows machine so far) and *Delete* (open the clip, or hover it in
+the list: the copy and bin icons).
 A clip you open shares the viewer's volume and mute, and the game video pauses behind it.
 Open a clip and press **Rename** to give it (and its file) a new name. To put a clip into a web app like WhatsApp Web or Discord in the browser, use *Copy file* and press Ctrl+V in the chat, or *Show in folder* and drag the file from Explorer.
 
@@ -169,7 +174,15 @@ Open a clip and press **Rename** to give it (and its file) a new name. To put a 
 
 Settings > Storage: choose the **games folder** (any drive, e.g. `D:/LoL`) and the **clips folder** (*Browse...* opens Windows' folder
 window; you can also type the path), and **one** automatic clean-up rule. Left empty, the clips folder is `clips` inside the
-games folder and moves with it.
+games folder and moves with it. By each folder is how much room is left on its drive (it turns orange, then red, when the drive
+is getting full; the clips folder shows it only when it is on another drive).
+
+**Changing a folder moves your games (or clips) there** when you press Save - only lolrec's own videos, never other files in
+the folder. Before you save, the settings say what will move and whether it fits. On the same drive it is instant; to another
+drive the videos are copied first, and lolrec switches to the new folder and deletes the originals only once every one of
+them is there, so nothing can get lost: if something fails (or lolrec is closed meanwhile) the move is undone and everything
+stays in the old folder. It never runs during a game: it waits until the game is saved, and takes that game along too. The
+progress shows in the settings and at the bottom left; a message says when it is done.
 
 - *Keep everything* - nothing is deleted unless you delete it.
 - *Keep the latest N games* - after each recorded game, anything older than the newest N games is deleted.
@@ -177,7 +190,7 @@ games folder and moves with it.
 
 Only one rule can be active, so there is never any doubt about which limit applies. The settings show how much is used right
 now against the rule you picked, and the bottom-left of the window shows the same. The newest game is never deleted, and
-clips are never touched by clean-up (nor do they count towards the GB limit). Changing the folder does not move existing games. The **Save** button is only active when
+clips are never touched by clean-up (nor do they count towards the GB limit). The **Save** button is only active when
 something changed, and the dialog stays open after saving; click outside it (or Close) to leave.
 
 **Deleting by hand** (a game or a clip) moves the video to the **Recycle Bin**; restore it there and it is back in lolrec with
@@ -201,6 +214,9 @@ while lolrec is not running).
 
 **If something goes wrong:** lolrec restarts itself if it crashes (and shows a message if it keeps crashing). The log says
 what happened. To start completely fresh: *Quit lolrec* in the tray menu, then **Start lolrec.bat**.
+
+**Which version you have**: the tray menu, or the bottom-left corner of Settings, e.g. *lolrec 0.31* (the number goes up with every change; a
+`+` after it means a copy run from changed files). Say it when you report a problem; the log names it too.
 
 **Sending a problem to whoever helps you:** right-click the tray icon > *Save logs for support*. It makes one zip file (in the
 `reports` folder of the data folder) and shows it, so you can send it as it is. It holds the logs, a description of your PC (Windows,

@@ -119,12 +119,27 @@ ok(st["clips_dir"] == "" and st["library_dir"] == str(lib), f"the clips folder i
 requests.post(B + "/api/settings", headers=H, json={"clips_dir": str(lib / "clips")})
 ok("clips_dir" not in json.loads(cf.read_text(encoding="utf-8")), "choosing the usual place does not fix it either")
 other = PROJ / "other games"
-requests.post(B + "/api/settings", headers=H, json={"library_dir": str(other), "clips_dir": ""})
+
+
+def save_folders(**folders):
+    """Save new folders; the videos in them are moved there (lolrec/move.py, tested in test_move.py): wait until done."""
+    r = requests.post(B + "/api/settings", headers=H, json=folders)
+    assert r.status_code == 200, r.text
+    t = time.time()
+    while requests.get(B + "/api/move").json()["state"] in ("waiting", "moving") and time.time() - t < 30:
+        time.sleep(0.1)
+    return requests.get(B + "/api/move").json()
+
+
+m = save_folders(library_dir=str(other), clips_dir="")
 ok(requests.get(B + "/api/storage").json()["clipsDir"] == str(other / "clips"), "clips follow the games folder")
-requests.post(B + "/api/settings", headers=H, json={"clips_dir": str(PROJ / "own clips")})
-requests.post(B + "/api/settings", headers=H, json={"library_dir": str(lib)})
+ok(m["state"] == "done" and (other / f"{newest}.mp4").is_file() and not video(newest).exists()
+   and [x["id"] for x in requests.get(B + "/api/games").json()] == [newest], f"the game moved along to the new folder: {m}")
+save_folders(clips_dir=str(PROJ / "own clips"))
+save_folders(library_dir=str(lib))
 ok(requests.get(B + "/api/storage").json()["clipsDir"] == str(PROJ / "own clips"), "a clips folder of your own stays")
-requests.post(B + "/api/settings", headers=H, json={"clips_dir": ""})
+ok(video(newest).is_file() and not (other / f"{newest}.mp4").exists(), "...and the game moved back")
+save_folders(clips_dir="")
 ok(requests.get(B + "/api/storage").json()["clipsDir"] == str(lib / "clips"), "emptying the field goes back to following")
 
 # --- the games folder holds only videos; data lives in lolrec's data folder

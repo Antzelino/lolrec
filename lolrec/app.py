@@ -18,10 +18,11 @@ import threading
 import time
 import traceback
 
-from . import clips, diag, proc, status, winsys
+from . import clips, diag, move, proc, status, winsys
 from .config import ROOT, load_config, update_config
 from .launcher import CACHE, CHILD_LOCK, EXIT_QUIT, EXIT_RELAUNCH, EXIT_RESTART, LOG_FILE, FileLock
 from .util import log, test_desktop
+from .version import version
 
 # Changes here are picked up by restarting the app; changes to these need the launcher itself restarted as well.
 LAUNCHER_FILES = {"launcher.py", "app.pyw"}
@@ -102,7 +103,7 @@ class App:
 
     def idle(self) -> bool:
         """Nothing would be lost by restarting now: no game being recorded, no clip being made, no game running."""
-        return (status.snapshot()["state"] in ("waiting", None) and not clips.busy()
+        return (status.snapshot()["state"] in ("waiting", None) and not clips.busy() and not move.busy()
                 and not (proc.available() and proc.game_running()))
 
     def _watch_code(self) -> None:
@@ -165,6 +166,11 @@ class App:
             if winsys.message_box("lolrec is recording a game right now.\n\nQuit anyway? The game is saved up to this "
                                   "moment.", "Quit lolrec", 0x4 | 0x30) != 6:
                 return
+        elif move.busy():
+            if winsys.message_box("lolrec is moving your videos to the new folder right now.\n\nQuit anyway? Then "
+                                  "everything stays in the old folder; you can choose the new one again later.",
+                                  "Quit lolrec", 0x4 | 0x30) != 6:
+                return
         log("Quit (from the tray menu).")
         self.quit(EXIT_QUIT)
 
@@ -205,6 +211,7 @@ class App:
                 MenuItem("Open log", lambda: winsys.open_file(LOG_FILE)),
                 MenuItem("Save logs for support", self.save_report),
                 SEPARATOR,
+                MenuItem(f"lolrec {version()}", enabled=False),     # which lolrec this is (for bug reports)
                 MenuItem("Quit lolrec", self._ask_quit)]
 
     def _on_status(self, kind, data) -> None:
@@ -222,7 +229,8 @@ class App:
     # ---------------------------------------------------------------- run
 
     def run(self) -> int:
-        log(f"lolrec started (process {os.getpid()}, Python {sys.version.split()[0]}).")
+        from .version import describe
+        log(f"lolrec started: version {describe()} (process {os.getpid()}, Python {sys.version.split()[0]}).")
         cfg = load_config()
         try:
             if RUNNING.exists():
@@ -233,6 +241,7 @@ class App:
         except OSError:
             pass
         threading.Thread(target=diag.log_system, daemon=True, name="system-info").start()
+        move.recover()          # a move of the videos that was cut short last time
         winsys.sync_autostart(cfg["start_with_windows"])
         status.set_recorder(True)
         if self._use_tray():

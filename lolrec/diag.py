@@ -23,17 +23,9 @@ WINDOWS = sys.platform.startswith("win")
 
 
 def version() -> str:
-    """Which lolrec this is: the build date of lolrec.exe, or the git commit of a checkout."""
-    try:
-        if FROZEN:
-            text = (BUNDLE / "lolrec.marker").read_text(encoding="utf-8").strip()
-            return "lolrec.exe " + (text.removeprefix("lolrec").strip() or "(unknown build)")
-        head = (ROOT / ".git" / "HEAD").read_text().strip()
-        if head.startswith("ref:"):
-            head = (ROOT / ".git" / head.split()[1]).read_text().strip()
-        return f"from source, commit {head[:7]}"
-    except (OSError, IndexError):
-        return "from source"
+    """Which lolrec this is: its version number, and where it comes from (lolrec.exe and when it was built, or a checkout)."""
+    from .version import describe
+    return describe()
 
 
 def _registry(path: str, name: str):

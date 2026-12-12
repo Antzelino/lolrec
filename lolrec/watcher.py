@@ -1,6 +1,7 @@
 """The recorder's main loop: notice a League game, start filming it right away, log it, clean up."""
 from __future__ import annotations
 
+import os
 import shutil
 import threading
 import time
@@ -31,6 +32,20 @@ def processes() -> str:
     return ", ".join(proc.league_processes()) or "none"
 
 
+# Room left on the games folder's drive (the same marks as in Settings: orange, red). A game takes about 2 GB an hour.
+SPACE_LOW = 20e9
+SPACE_FULL = 3e9
+
+
+def free_space(folder) -> float | None:
+    for d in (Path(folder), *Path(folder).parents):
+        try:
+            return shutil.disk_usage(d).free
+        except OSError:
+            continue
+    return None
+
+
 class Stopped(Exception):
     """lolrec is quitting (or restarting): leave the loop, saving whatever is being recorded."""
 
@@ -56,6 +71,7 @@ class Watcher:
         self.once = once
         self.stop = stop or threading.Event()
         self.changes = Changes()
+        self.space_said = None       # the last warning about room on the drive ("low" / "full"), so it is not repeated
 
     def _sleep(self, seconds: float) -> None:
         before = time.time()
@@ -161,6 +177,29 @@ class Watcher:
                     f"League programs: {processes()}.")
             self._sleep(1.0)
 
+    def check_space(self, cfg) -> None:
+        """Warn (a tray notification) while waiting for a game - at the start and after each saved game - when the games
+        folder's drive is getting full, so that a game is not lost to a full disk. Once per level, again if it gets worse."""
+        free = free_space(cfg["library_dir"])
+        level = None if free is None or free >= SPACE_LOW else "full" if free < SPACE_FULL else "low"
+        if level == self.space_said:
+            return
+        if free is not None and (level is not None or self.space_said is not None):
+            log(f"Room on the games folder's drive: {free / 1e9:.1f} GB free ({level or 'enough again'}).")
+        said, self.space_said = self.space_said, level
+        if level is None or (said == "full" and level == "low"):
+            return
+        drive = os.path.splitdrive(str(cfg["library_dir"]))[0] or "the drive"
+        hours = free / 2e9
+        if level == "full":
+            status.notify("lolrec: the drive is almost full",
+                          f"Only {free / 1e9:.1f} GB left on {drive} - the next game may not fit. Delete old games, or "
+                          "set a clean-up limit in Settings.", "warning")
+        else:
+            status.notify("lolrec: the drive is getting full",
+                          f"{free / 1e9:.0f} GB left on {drive} (about {hours:.0f} hours of games). Delete old games, or "
+                          "set a clean-up limit in Settings.", "warning")
+
     # ------------------------------------------------------------ recording
 
     def _discard(self, cap, why: str) -> None:
@@ -221,6 +260,7 @@ class Watcher:
         if proc.psutil is None:
             log("Note: 'psutil' is not installed, so recording starts about 1 second into the game.")
         keep_unfinished(Path(cfg["library_dir"]))
+        self.check_space(cfg)
         log("Waiting for a League game to start...")
         try:
             while True:
@@ -230,9 +270,10 @@ class Watcher:
                 stats, via_process = self._wait_for_game(cfg, lc)
                 session = self._record_one(cfg, lc, stats, via_process)
                 if session is not None and session.id is not None:
-                    removed = prune(cfg, protect={session.id})
+                    removed = prune(load_config(), protect={session.id})   # (the folder may have changed meanwhile)
                     for r in removed:
                         log(f"Clean-up: deleted old game {r['id']} ({r['size'] / 1e6:.0f} MB).")
+                    self.check_space(load_config())       # (after the clean-up: what is left for the next game)
                     if self.once or self.stop.is_set():
                         return
                 status.set_state("waiting")

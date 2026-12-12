@@ -156,5 +156,29 @@ ok(replay(("ReplayBook.exe", "ReplayBook.exe a.rofl"), (GAME, "League of Legends
    "another program holding a replay file does not count")
 ok(replay((GAME, None)) is None, "a command line that cannot be read is 'cannot tell', not a replay")
 
+# ---------------------------------------------------------------- a drive getting full: told once per level, before a game
+from lolrec import status as status_mod, watcher     # noqa: E402
+said = []
+status_mod.subscribe(lambda kind, data: said.append(data["title"]) if kind == "notify" else None)
+w, room = watcher.Watcher(), {"free": 500e9}
+watcher.free_space = lambda folder: room["free"]
+cfg = {"library_dir": "X:\\lolrec\\games"}
+w.check_space(cfg)
+ok(said == [], "plenty of room: nothing is said")
+room["free"] = 12e9; w.check_space(cfg); w.check_space(cfg)
+ok(said == ["lolrec: the drive is getting full"], f"under 20 GB: one warning, not one after every game: {said}")
+room["free"] = 2e9; w.check_space(cfg)
+ok(said[-1] == "lolrec: the drive is almost full" and len(said) == 2, "under 3 GB: warned again, more urgently")
+room["free"] = 10e9; w.check_space(cfg)
+ok(len(said) == 2, "a little room freed (still low): no new warning")
+room["free"] = 300e9; w.check_space(cfg); room["free"] = 15e9; w.check_space(cfg)
+ok(len(said) == 3, "room again, then low again: warned again")
+
+# ---------------------------------------------------------------- the tray menu names the version
+from lolrec import app as app_mod      # noqa: E402
+items = [m for m in app_mod.App()._menu() if m]
+line = [m for m in items if m.text.startswith("lolrec 0.")]
+ok(len(line) == 1 and not line[0].enabled and items[-1].text == "Quit lolrec", f"a greyed-out version line above Quit: {[m.text for m in items]}")
+
 print(f"{res.count(True)} passed, {res.count(False)} failed")
 raise SystemExit(1 if False in res else 0)

@@ -86,8 +86,25 @@ with sync_playwright() as p:
     pg.keyboard.press("m"); ok(V("v.muted"), "M toggles mute"); pg.keyboard.press("m")
     pg.fill("#vol", "1"); pg.dispatch_event("#vol", "input")
 
+    # the shortcuts: not a sentence under the timeline any more, but a list behind a button (or the ? key)
+    ok("Click or drag on the timeline" not in pg.inner_text("body") and pg.query_selector("#help") is None, "the shortcuts sentence is gone from under the timeline")
+    ok(pg.evaluate("(() => { const b = document.getElementById('btnKeys'), r = b.getBoundingClientRect(), t = document.getElementById('transport').getBoundingClientRect(); return b.querySelector('use').getAttribute('href') === '#i-keys' && !b.textContent.trim() && r.width === 24 && r.height === 24 && r.top >= t.top && r.bottom <= t.bottom; })()"),
+       "a small keyboard button sits in the player controls")
+    pg.click("#btnKeys"); pg.wait_for_selector("#dlgKeys[open]")
+    keys = pg.inner_text("#dlgKeys").lower()     # (the headings are written in capitals)
+    ok(all(w.lower() in keys for w in ("Shortcuts", "Timeline", "Clips and playback", "Shift", "Wheel", "Space", "Clip the highlighted event", "Full screen", "Next / previous event")), "it lists what the mouse and the keys do, in two groups")
+    ok(pg.evaluate("(() => { const [a, b] = document.querySelectorAll('#dlgKeys .keys > section'); return Math.abs(a.getBoundingClientRect().top - b.getBoundingClientRect().top) < 1 && b.getBoundingClientRect().left > a.getBoundingClientRect().right; })()"), "...side by side")
+    pg.screenshot(path=str(SHOTS / "ui2_shortcuts.png"))
+    pg.keyboard.press("Escape"); settle(pg); ok(not pg.is_visible("#dlgKeys"), "Esc closes it")
+    pg.keyboard.press("?"); pg.wait_for_selector("#dlgKeys[open]"); ok(True, "the ? key opens it too")
+    pg.click("#keysClose"); settle(pg); ok(not pg.is_visible("#dlgKeys"), "Close closes it")
+
     # delete from the list, then the open one
     pg.hover("#glist .item.game >> nth=1"); gid = pg.get_attribute("#glist .item.game >> nth=1", "data-id")
+    icon = pg.evaluate("""(() => { const b = document.querySelectorAll('#glist .item.game')[1].querySelector('[data-act=del]'), r = b.getBoundingClientRect();
+        return [b.querySelector('use')?.getAttribute('href'), b.textContent.trim(), b.title, r.width, r.height]; })()""")
+    ok(icon == ["#i-bin", "", "Delete", 24, 24], f"a row's Delete is a small bin icon, with its name as the tooltip: {icon}")
+    pg.screenshot(path=str(SHOTS / "ui2_row_icons.png"), clip=pg.locator("#glist .item.game >> nth=1").bounding_box())
     pg.click("#glist .item.game >> nth=1 >> [data-act=del]"); pg.wait_for_selector("#dlgAsk[open]")
     ok("Recycle Bin" in pg.inner_text("#askText"), "it says the game goes to the Recycle Bin: " + pg.inner_text("#askText"))
     pg.screenshot(path=str(SHOTS / "ui2_ask.png"))
@@ -105,6 +122,19 @@ with sync_playwright() as p:
     # ---------- settings
     pg.click("#btnSettings"); pg.wait_for_selector("#dlgSettings[open]"); settle(pg)
     ok(pg.input_value("#stLib").endswith("games"), f"settings show the games folder: {pg.input_value('#stLib')}")
+    import re
+    ok(re.fullmatch(r"lolrec 0\.\d+\+?", pg.inner_text("#stVersion")) is not None, f"the version is in the corner: {pg.inner_text('#stVersion')!r}")
+    drive = pg.inner_text("#stLibDrive")
+    ok(re.fullmatch(r"[\d.]+ [KMGT]B free", drive) is not None and pg.is_visible("#stLibDrive .meter") and pg.is_hidden("#stClipsDrive"),
+       f"the games folder says only how much is free on its drive (the clips' drive is the same: not repeated): {drive!r}")
+    ok("use" not in pg.inner_text("#dlgSettings").split("Clips folder")[0] and "stay in the old one" not in pg.inner_text("#dlgSettings"),
+       "no long sentence about the games and the old folder")
+    ok(pg.evaluate("getComputedStyle(document.getElementById('stLibDrive')).color") == "rgb(134, 134, 142)", "quiet while the drive has room")
+    pg.evaluate("driveNote(document.getElementById('stLibDrive'), {free: 9e9, total: 1e12, drive: 'X:'})")
+    ok(pg.evaluate("getComputedStyle(document.getElementById('stLibDrive')).color") == "rgb(224, 166, 60)" and "getting full" in pg.get_attribute("#stLibDrive", "title"),
+       "it stands out when the drive is getting full")
+    pg.screenshot(path=str(SHOTS / "ui_settings_full.png"), clip=pg.locator(".st-grid").bounding_box())
+    pg.evaluate("showDrives(null)"); pg.click("#stClose"); pg.click("#btnSettings"); pg.wait_for_selector("#dlgSettings[open]"); settle(pg)
     ok(pg.is_disabled("#stSave"), "Save is greyed out while nothing has changed")
     ok(pg.is_checked("input[name=limit][value=none]") and pg.is_disabled("#stMaxGames") and pg.is_disabled("#stMaxGb"), "with no limit set: 'Keep everything' is selected, number fields are off")
     ok("Nothing is deleted" in pg.inner_text("#stUsageText") and pg.is_hidden("#stUsageMeter"), "usage line: " + pg.inner_text("#stUsageText"))
@@ -133,6 +163,10 @@ with sync_playwright() as p:
     pg.click("#stLibPick"); pg.wait_for_function("document.getElementById('stLib').value.endsWith('picked games')")
     ok(pg.is_enabled("#stSave") and pg.get_attribute("#stClips", "placeholder") == chosen + "\\clips",
        "the folder chosen with Browse is filled in, and the clips folder follows")
+    until(pg, "!document.getElementById('stMove').hidden")
+    ok("Saving moves your 1 game (" in pg.inner_text("#stMove") and "to the new folder" in pg.inner_text("#stMove"),
+       "it says what saving would move: " + pg.inner_text("#stMove"))
+    pg.screenshot(path=str(SHOTS / "ui_settings_move.png"), clip=pg.locator(".st-grid").bounding_box())
     pg.click("#stClipsPick"); pg.wait_for_function("document.getElementById('stClips').value.endsWith('picked games')")
     ok(True, "Browse fills in the clips folder too")
     pick.unlink(); pg.fill("#stClips", ""); pg.fill("#stLib", games)
@@ -162,6 +196,25 @@ with sync_playwright() as p:
     ok(json.loads((PROJ / "config.json").read_text(encoding="utf-8"))["seek_lead_seconds"] == 2.5 and pg.input_value("#stLead") == "2500",
        "2500 ms is stored as 2.5 s and shown as 2500 again")
     pg.fill("#stLead", "3000"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
+    # a new games folder: the games go with it, the open game plays on from there
+    cur = pg.evaluate("S.cur.id"); moved = PROJ / "moved games"
+    pg.fill("#stLib", str(moved)); until(pg, "document.getElementById('stMove').textContent.includes('Saving moves')")
+    pg.click("#stSave")
+    until(pg, "document.getElementById('toast').textContent.includes('Moved')", 60)
+    ok("Moved 1 game to the new folder" in pg.inner_text("#toast"), "a toast says the games were moved: " + pg.inner_text("#toast"))
+    # in the picture (the dark layer of an open dialog would dim it to about a third): its brightest letters are bright
+    import base64
+    png = base64.b64encode(pg.locator("#toast").screenshot()).decode()
+    bright = pg.evaluate("""async b64 => { const i = new Image(); i.src = 'data:image/png;base64,' + b64; await i.decode();
+        const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d'); x.drawImage(i, 0, 0);
+        const d = x.getImageData(0, 0, c.width, c.height).data; let m = 0; for (let k = 0; k < d.length; k += 4) m = Math.max(m, d[k + 1]); return m; }""", png)
+    ok(pg.evaluate("document.getElementById('dlgSettings').open") and bright > 180,
+       f"the message is above the open Settings and its dark layer, not dimmed under them (brightest {bright})")
+    pg.screenshot(path=str(SHOTS / "ui2_moved_toast.png"))
+    ok((moved / f"{cur}.mp4").is_file() and not (PROJ / "games" / f"{cur}.mp4").exists() and json.loads((PROJ / "config.json").read_text(encoding="utf-8"))["library_dir"] == str(moved),
+       "the video is in the new folder, which is now the games folder")
+    until(pg, f"S.cur && S.cur.id === '{cur}' && document.getElementById('video').readyState >= 1")
+    ok(pg.input_value("#stLib") == str(moved) and pg.is_hidden("#stMove") and pg.is_enabled("#stLib"), "Settings show the new folder; the note is gone")
 
     pg.fill("#stLib", UNWRITABLE); pg.click("#stSave"); until(pg, "document.getElementById('stMsg').textContent.includes('cannot write')")
     ok("cannot write" in pg.inner_text("#stMsg") and pg.is_visible("#dlgSettings"), "a bad folder is rejected with a message: " + pg.inner_text("#stMsg")[:70])

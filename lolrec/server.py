@@ -16,11 +16,11 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.serving import ThreadedWSGIServer
 
 from lolrec import clips as clipmod
-from lolrec import icon, icons, status, winsys
+from lolrec import icon, icons, move, status, version, winsys
 from lolrec.config import BUNDLE, DATA, load_config, update_config
 from lolrec.ffmpegutil import find_ffmpeg, probe
-from lolrec.storage import (delete_game, find_game, iter_games, library_path, plan_prune, prune, save_game,
-                            summarize, upgrade_games, usage)
+from lolrec.storage import (MOVING, delete_game, find_game, iter_games, library_path, plan_prune, prune, same_folder,
+                            save_game, summarize, upgrade_games, usage)
 from lolrec.util import log
 
 WEB = BUNDLE / "web"
@@ -100,7 +100,7 @@ def favicon():
 @app.get("/api/status")
 def api_status():
     """What the recorder is doing (state None = this viewer runs without the recorder, e.g. `py viewer.py`)."""
-    return jsonify(status.snapshot() | {"app": "lolrec", "pid": os.getpid()})
+    return jsonify(status.snapshot() | {"app": "lolrec", "pid": os.getpid(), "version": version.version()})
 
 
 @app.get("/api/config")
@@ -120,6 +120,9 @@ def api_games():
 @app.get("/api/storage")
 def api_storage():
     return jsonify(usage(cfg()))
+
+
+MOVING_NOW = "Your videos are being moved to the new folder - try again when that is done."
 
 
 def _game_or_404(gid):
@@ -150,6 +153,8 @@ def api_game(gid):
 def api_delete_game(gid):
     if summarize(_game_or_404(gid))["status"] == "recording":
         return err("this game is still being recorded", 409)
+    if MOVING.is_set():
+        return err(MOVING_NOW, 409)
     try:
         freed = delete_game(library_path(cfg()), gid, to_bin=True)
     except OSError as e:
@@ -196,6 +201,8 @@ def api_cleanup_plan():
 
 @app.post("/api/cleanup")
 def api_cleanup():
+    if MOVING.is_set():
+        return err(MOVING_NOW, 409)
     done = prune(cfg())
     log(f"Clean-up from Settings: deleted {', '.join(d['id'] for d in done) or 'nothing'}.")
     return jsonify({"deleted": len(done), "freedBytes": sum(d["size"] for d in done)})
@@ -252,6 +259,8 @@ def api_clip_thumb(cid):
 @app.delete("/api/clips/<cid>")
 def api_clip_delete(cid):
     _clip_or_404(cid)
+    if MOVING.is_set():
+        return err(MOVING_NOW, 409)
     try:
         clipmod.delete_clip(cfg(), cid)
     except OSError as e:
@@ -262,6 +271,8 @@ def api_clip_delete(cid):
 @app.post("/api/clips/<cid>/rename")
 def api_clip_rename(cid):
     _clip_or_404(cid)
+    if MOVING.is_set():
+        return err(MOVING_NOW, 409)
     b = request.get_json(silent=True) or {}
     try:
         meta = clipmod.rename_clip(cfg(), cid, str(b.get("name") or ""))
@@ -333,8 +344,30 @@ def api_settings_get():
         "clip_before_seconds": c["clip_before_seconds"], "clip_after_seconds": c["clip_after_seconds"],
         "seek_lead_seconds": c["seek_lead_seconds"],
         "start_with_windows": bool(c["start_with_windows"]),
-        "usage": usage(c), "ffmpeg": bool(find_ffmpeg()),
+        "usage": usage(c), "ffmpeg": bool(find_ffmpeg()), "move": move.status_now(), "version": version.info(),
+        "drives": {"games": move.disk(c["library_dir"]), "clips": move.disk(c["clips_dir"])},
     })
+
+
+@app.get("/api/folders")
+def api_folders():
+    """For Settings > Storage while you type or browse: the free space where the folders would be, and what saving them
+    would move there."""
+    c = cfg()
+    lib_v, clips_v = request.args.get("library_dir"), request.args.get("clips_dir")
+    lib, clips = move.targets(c, lib_v or None, clips_v)
+    out = {"drives": {"games": move.disk(lib), "clips": move.disk(clips)}, "move": move.status_now(), "plan": None}
+    if not (same_folder(lib, c["library_dir"]) and same_folder(clips, c["clips_dir"])):
+        try:
+            out["plan"] = move.plan(c, lib_v or None, clips_v)
+        except OSError as e:
+            out["plan"] = {"error": str(e)}
+    return jsonify(out)
+
+
+@app.get("/api/move")
+def api_move():
+    return jsonify(move.status_now())
 
 
 @app.post("/api/settings")
@@ -373,8 +406,25 @@ def api_settings_set():
             upd["start_with_windows"] = b["start_with_windows"]
     except (ValueError, TypeError) as e:
         return err(str(e))
-    before = cfg()["start_with_windows"]
-    log(f"Settings saved: {upd}")
+    c = cfg()
+    before = c["start_with_windows"]
+    folders = {k: upd.pop(k) for k in ("library_dir", "clips_dir") if k in upd}
+    if folders:
+        lib, clips = move.targets(c, folders.get("library_dir"), folders.get("clips_dir"))
+        if same_folder(lib, c["library_dir"]) and same_folder(clips, c["clips_dir"]):
+            upd.update(folders)                                # (the same folders, maybe written another way)
+        elif MOVING.is_set():
+            return err(MOVING_NOW, 409)
+        else:
+            p = move.plan(c, folders.get("library_dir"), folders.get("clips_dir"))
+            if not p["games"] and not p["clips"]:
+                upd.update(folders)                            # nothing to move: just use the new folders
+            else:
+                try:
+                    move.start(c, folders.get("library_dir"), folders.get("clips_dir"))   # switches them when done
+                except move.MoveError as e:
+                    return err(str(e), 409)
+    log(f"Settings saved: {upd}" + (f" (the folders change once the videos are moved: {folders})" if MOVING.is_set() else ""))
     update_config(upd)
     if upd.get("start_with_windows", before) != before:
         winsys.sync_autostart(upd["start_with_windows"])
@@ -408,6 +458,7 @@ def url(c=None) -> str:
 
 
 def main():
+    move.recover()
     try:
         n = upgrade_games(cfg())
         if n:
