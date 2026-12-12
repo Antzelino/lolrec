@@ -2,6 +2,7 @@
 - multikills are the ones the game itself reports (its "Multikill" events), not worked out from kill times;
 - config.json holds only what differs from the defaults, so better defaults reach people who did not choose otherwise."""
 import json
+import re
 import sys
 import threading
 import time
@@ -177,7 +178,7 @@ ok(len(said) == 3, "room again, then low again: warned again")
 # ---------------------------------------------------------------- the tray menu names the version
 from lolrec import app as app_mod      # noqa: E402
 items = [m for m in app_mod.App()._menu() if m]
-line = [m for m in items if m.text.startswith("lolrec 0.")]
+line = [m for m in items if re.fullmatch(r"v0\.\d+\+?", m.text)]
 ok(len(line) == 1 and not line[0].enabled and items[-1].text == "Quit lolrec", f"a greyed-out version line above Quit: {[m.text for m in items]}")
 
 print(f"{res.count(True)} passed, {res.count(False)} failed")

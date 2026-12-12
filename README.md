@@ -74,7 +74,7 @@ the taskbar to always see it): a dark tile with a gold ring. The dot in the midd
 recorded**; hover it to see what lolrec is doing.
 - **Click** it to open lolrec's window (if it is already open, it comes to the front).
 - **Right-click** for the menu: *Open lolrec*, what it is doing right now, *Start with Windows*, *Open log*, *Save logs for support*,
-  the version (greyed out, e.g. *lolrec 0.31*) and *Quit lolrec*.
+  the version (greyed out, e.g. *v0.31*) and *Quit lolrec*.
   Quitting also closes lolrec's window. Quitting during a game asks first, and saves the game as far as it was recorded.
 - **When the games drive is getting full** (under 20 GB free, about 10 hours of games) a notification says so, between games
   (when lolrec starts and after each saved game, never in the middle of one), and again more urgently under 3 GB - so a game is
@@ -215,7 +215,7 @@ while lolrec is not running).
 **If something goes wrong:** lolrec restarts itself if it crashes (and shows a message if it keeps crashing). The log says
 what happened. To start completely fresh: *Quit lolrec* in the tray menu, then **Start lolrec.bat**.
 
-**Which version you have**: the tray menu, or the bottom-left corner of Settings, e.g. *lolrec 0.31* (the number goes up with every change; a
+**Which version you have**: the tray menu, or the bottom-left corner of Settings, e.g. *v0.31* (the number goes up with every change; a
 `+` after it means a copy run from changed files). Say it when you report a problem; the log names it too.
 
 **Sending a problem to whoever helps you:** right-click the tray icon > *Save logs for support*. It makes one zip file (in the

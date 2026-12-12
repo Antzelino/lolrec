@@ -211,7 +211,7 @@ class App:
                 MenuItem("Open log", lambda: winsys.open_file(LOG_FILE)),
                 MenuItem("Save logs for support", self.save_report),
                 SEPARATOR,
-                MenuItem(f"lolrec {version()}", enabled=False),     # which lolrec this is (for bug reports)
+                MenuItem(f"v{version()}" if version() != "unknown" else "version unknown", enabled=False),     # which lolrec this is (for bug reports)
                 MenuItem("Quit lolrec", self._ask_quit)]
 
     def _on_status(self, kind, data) -> None:

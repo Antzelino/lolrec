@@ -996,7 +996,7 @@ function stFill(s) {
   stUsage = s.usage;
   showDrives(s.drives); stPlan = null;
   const v = s.version || {};       // which lolrec this is (for bug reports), quietly in the corner
-  $("#stVersion").textContent = v.version ? `lolrec ${v.version}` : "lolrec (version unknown)";
+  $("#stVersion").textContent = v.version ? `v${v.version}` : "version unknown";
   $("#stVersion").title = v.version ? [v.commit && `commit ${v.commit}`, v.built && `built ${v.built}`, v.changed && "with changes not committed yet"].filter(Boolean).join(", ") : "";
   $("#stFfmpeg").textContent = s.ffmpeg ? "" : "ffmpeg was not found - clips cannot be made. Restart lolrec (Quit in its tray menu, then start it again): it installs it.";
   if (moveRunning(s.move)) {    // a move is on its way: the fields show where to, and wait for it

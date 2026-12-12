@@ -123,7 +123,7 @@ with sync_playwright() as p:
     pg.click("#btnSettings"); pg.wait_for_selector("#dlgSettings[open]"); settle(pg)
     ok(pg.input_value("#stLib").endswith("games"), f"settings show the games folder: {pg.input_value('#stLib')}")
     import re
-    ok(re.fullmatch(r"lolrec 0\.\d+\+?", pg.inner_text("#stVersion")) is not None, f"the version is in the corner: {pg.inner_text('#stVersion')!r}")
+    ok(re.fullmatch(r"v0\.\d+\+?", pg.inner_text("#stVersion")) is not None, f"the version is in the corner: {pg.inner_text('#stVersion')!r}")
     drive = pg.inner_text("#stLibDrive")
     ok(re.fullmatch(r"[\d.]+ [KMGT]B free", drive) is not None and pg.is_visible("#stLibDrive .meter") and pg.is_hidden("#stClipsDrive"),
        f"the games folder says only how much is free on its drive (the clips' drive is the same: not repeated): {drive!r}")
