@@ -748,7 +748,11 @@ function letGo(el) { const d = el.closest("dialog[open]"); if (d) d.focus(); els
 document.addEventListener("click", e => {
   if (!e.detail) return;                              // (0 = Enter or Space clicked it: that is keyboard use, keep the focus)
   const path = e.composedPath();                      // (not e.target.closest: a handler may have redrawn the button's label already)
-  const el = path.find(n => n.matches?.(CONTROLS)) || path.find(n => n.tagName === "LABEL")?.control; if (!el) return;
+  // (a label's control only when that is a button/tick box: a typing field inside a label, e.g. "Name [....]", keeps the focus)
+  const lc = path.find(n => n.tagName === "LABEL")?.control;
+  const typing = path.some(n => n.matches?.("input, select, textarea") && !n.matches(CONTROLS));
+  const el = path.find(n => n.matches?.(CONTROLS)) || (!typing && lc?.matches(CONTROLS) ? lc : null);
+  if (!el) return;
   setTimeout(() => { if (document.activeElement === el) letGo(el); });   // (after its own handler, which may move the focus on purpose)
 });
 for (const d of document.querySelectorAll("dialog")) {

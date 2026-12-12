@@ -121,6 +121,13 @@ with sync_playwright() as p:
     pg.click("#zfit"); settle(pg); was = V("v.paused"); pg.keyboard.press(" "); settle(pg)
     ok(V("v.paused") != was, "Space after clicking a button plays/pauses (it does not click that button again)")
     if not V("v.paused"): pg.keyboard.press(" ")
+    # ...but a typing field inside a label ("When I click an event, jump to [...] ms") keeps the focus a click gave it
+    pg.click("#btnSettings"); settle(pg)
+    held = {}
+    for f in ("#stLead", "#stBefore", "#stMaxGames"):
+        if pg.is_enabled(f): pg.click(f); settle(pg); held[f] = pg.evaluate("document.activeElement.id")
+    ok(held and all(v == k[1:] for k, v in held.items()), f"a click into a Settings number field keeps the focus there: {held}")
+    pg.keyboard.press("Escape"); settle(pg)
 
     # delete from the list, then the open one
     pg.hover("#glist .item.game >> nth=1"); gid = pg.get_attribute("#glist .item.game >> nth=1", "data-id")

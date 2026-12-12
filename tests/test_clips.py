@@ -39,7 +39,12 @@ with sync_playwright() as p:
     ok(not pg.query_selector("#cpClear") and "Discard" not in pg.content(), "no confusing 'Discard' button anywhere")
     ok(pg.inner_text("#cpClose").strip() == "Close", "the panel has a plain 'Close' button")
     WAIT = lambda n: f"document.getElementById('toast').textContent.includes('\"{n}\"') || document.getElementById('cpMsg').textContent.startsWith('Failed')"
-    pg.fill("#cpName", "Penta test"); pg.select_option("#cpQuality", "balanced"); pg.click("#cpCreate")
+    # clicked and typed like a person (a click inside "Name [....]" once handed the focus away as soon as the mouse came up)
+    pg.click("#cpName"); settle(pg); pg.keyboard.type("Penta test")
+    ok(pg.input_value("#cpName") == "Penta test", f"a click into the Name field lets you type in it: {pg.input_value('#cpName')!r}")
+    for f in ("#cpA", "#cpB"):
+        pg.click(f); settle(pg); ok(pg.evaluate("document.activeElement.id") == f[1:], f"{f} keeps the focus after a click")
+    pg.fill("#cpA", a); pg.fill("#cpB", bb); pg.select_option("#cpQuality", "balanced"); pg.click("#cpCreate")
     pg.wait_for_function(WAIT("Penta test"), timeout=90000)
     msg = pg.inner_text("#toast"); ok(msg.startswith("Clip saved"), f"balanced clip: {msg}")
     ok(pg.is_hidden("#clipPanel") and pg.is_hidden("#clipband"), "the clip panel and range close by themselves after a successful export")
