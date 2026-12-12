@@ -97,6 +97,8 @@ with sync_playwright() as p:
     pg.screenshot(path=str(SHOTS / "ui2_shortcuts.png"))
     pg.keyboard.press("Escape"); settle(pg); ok(not pg.is_visible("#dlgKeys"), "Esc closes it")
     pg.keyboard.press("?"); pg.wait_for_selector("#dlgKeys[open]"); ok(True, "the ? key opens it too")
+    pg.keyboard.press("?"); settle(pg); ok(not pg.is_visible("#dlgKeys"), "...and ? closes it again")
+    pg.keyboard.press("?"); pg.wait_for_selector("#dlgKeys[open]")
     pg.click("#keysClose"); settle(pg); ok(not pg.is_visible("#dlgKeys"), "Close closes it")
 
     # delete from the list, then the open one

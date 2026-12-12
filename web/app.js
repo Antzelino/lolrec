@@ -741,6 +741,7 @@ const k0 = e => (e.key || "").toLowerCase();
 document.addEventListener("keydown", e => {
   const isText = ["SELECT", "TEXTAREA"].includes(e.target.tagName) || (e.target.tagName === "INPUT" && e.target.type !== "range");
   if (isText || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "?" && $("#dlgKeys").open) { e.preventDefault(); return $("#dlgKeys").close(); }
   if (e.key === "?" && !document.querySelector("dialog[open]")) { e.preventDefault(); return showKeys(); }
   if (e.target.id === "vol" && k0(e) !== "m") return;          // on the volume slider only M is ours (arrows/Home/End move it)
   if (document.querySelector("dialog[open]") && !e.target.closest("dialog")) return;

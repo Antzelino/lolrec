@@ -153,7 +153,7 @@ icon, or several for a multikill). Your own events read "You killed Ahri", "Zed 
 **Keys**: `N` / `P` next / previous marker (`P` before the first marker goes to the start, `N` after the last goes to the end),
 `,` and `.` step one frame, `I` / `O` set clip start / end, `C` clips the highlighted event, arrows skip 5 s, Space
 plays/pauses, `M` mutes, `F` is fullscreen. You don't have to remember them: the keyboard button at the right end of the
-player controls (or the `?` key) shows them all, with what the mouse does on the timeline.
+player controls (or the `?` key, which also closes the list) shows them all, with what the mouse does on the timeline.
 
 **Resizing**: drag the thin bar between the left column (History / Clips) and the main area to make the column wider or narrower
 (double-click resets it). It can't get narrower than the width where its widest row still fits completely, so nothing is cut off and there is no sideways scrollbar. Drag the small handle above *Events* to make the list taller or shorter (never shorter than three rows); the video always takes the
