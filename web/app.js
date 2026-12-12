@@ -981,6 +981,7 @@ function stRead() {
   return {
     lib: $("#stLib").value.trim(), clips: $("#stClips").value.trim(),
     limit: mode === "games" ? {mode, n: Number($("#stMaxGames").value) || 0} : mode === "gb" ? {mode, gb: Number($("#stMaxGb").value) || 0} : {mode},
+    nums: [$("#stMaxGames").value, $("#stMaxGb").value],      // both rules' numbers (each is remembered, also while off)
     before: msField("#stBefore"), after: msField("#stAfter"), lead: msField("#stLead"),   // seconds (the fields show ms)
     autostart: $("#stAutostart").checked,
   };
@@ -990,7 +991,9 @@ function stFill(s) {
   stBoth = s.max_games > 0 && s.max_total_gb > 0;
   const mode = s.max_games > 0 ? "games" : s.max_total_gb > 0 ? "gb" : "none";
   document.querySelector(`#stLimit input[value=${mode}]`).checked = true;
-  $("#stMaxGames").value = s.max_games || LIMIT_DEFAULT.games; $("#stMaxGb").value = s.max_total_gb || LIMIT_DEFAULT.gb;
+  // each rule keeps its own number, also while another one is chosen (last_*: what was typed for it last)
+  $("#stMaxGames").value = s.max_games || s.last_max_games || LIMIT_DEFAULT.games;
+  $("#stMaxGb").value = s.max_total_gb || s.last_max_total_gb || LIMIT_DEFAULT.gb;
   $("#stAutostart").checked = s.start_with_windows;
   $("#stBefore").value = toMs(s.clip_before_seconds); $("#stAfter").value = toMs(s.clip_after_seconds); $("#stLead").value = toMs(s.seek_lead_seconds);
   stUsage = s.usage; stDrive0 = ((s.drives && s.drives.games && s.drives.games.drive) || "").toLowerCase();
@@ -1201,6 +1204,9 @@ $("#stSave").onclick = async () => {
     body.max_games = f.limit.mode === "games" ? Math.round(f.limit.n) : 0;
     body.max_total_gb = f.limit.mode === "gb" ? f.limit.gb : 0;
   }
+  const n = Math.round(Number($("#stMaxGames").value)), gb = Number($("#stMaxGb").value);   // both numbers, whichever rule is on
+  if (n > 0 && n <= 100000) body.last_max_games = n;
+  if (gb > 0 && gb <= 1e6) body.last_max_total_gb = gb;
   $("#stSave").disabled = true;
   const moves = !$("#stLib").disabled && (f.lib !== stSnap.lib || f.clips !== stSnap.clips) && !(stPlan && stPlan.short);
   if (moves) { unloadVideo(); await sleep(300); }     // Windows will not move a file that is still open

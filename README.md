@@ -190,7 +190,8 @@ progress shows in the settings and at the bottom left; a message says when it is
   the drive can hold (the games plus its free space, minus 3 GB for the game being recorded), Settings warns you and
   says how much fits: the drive would fill up before any old game is deleted.
 
-Only one rule can be active, so there is never any doubt about which limit applies. The settings show how much is used right
+Only one rule can be active, so there is never any doubt about which limit applies. Each rule keeps its own number, so switching from
+one to the other and back finds the number you had typed, not a default. The settings show how much is used right
 now against the rule you picked, and the bottom-left of the window shows the same. The newest game is never deleted, and
 clips are never touched by clean-up (nor do they count towards the GB limit). The **Save** button is only active when
 something changed, and the dialog stays open after saving; click outside it (or Close) to leave.

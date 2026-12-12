@@ -65,6 +65,9 @@ input.mono { padding-bottom: 1px; }
   input.mono { padding-bottom: 1px; }
 }
 input:focus, select:focus, button:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; }
+/* a field that is off (e.g. the number of a clean-up rule not chosen): greyed out, no up/down arrows */
+input:disabled, select:disabled { background: transparent; color: #5c5c63; border-color: #2a2a2f; cursor: default; }
+input[type=number]:disabled::-webkit-inner-spin-button { opacity: 0; }
 input[type=search] { width: 100%; }
 label { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); }
 label.chk { color: var(--text); }

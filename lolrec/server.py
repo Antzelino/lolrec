@@ -341,6 +341,7 @@ def api_settings_get():
         "library_dir": c["library_dir"],
         "clips_dir": "" if c["clips_follow"] else c["clips_dir"],     # "" = the "clips" folder inside the games folder
         "max_games": c["max_games"], "max_total_gb": c["max_total_gb"],
+        "last_max_games": c["last_max_games"], "last_max_total_gb": c["last_max_total_gb"],
         "clip_before_seconds": c["clip_before_seconds"], "clip_after_seconds": c["clip_after_seconds"],
         "seek_lead_seconds": c["seek_lead_seconds"],
         "start_with_windows": bool(c["start_with_windows"]),
@@ -383,16 +384,18 @@ def api_settings_set():
                 if v:
                     _check_writable_dir(v, what)
                 upd[key] = v
-        if "max_games" in b:
-            n = int(b["max_games"])
-            if not 0 <= n <= 100000:
-                raise ValueError("Max games must be between 0 and 100000")
-            upd["max_games"] = n
-        if "max_total_gb" in b:
-            g = float(b["max_total_gb"])
-            if not 0 <= g <= 1e6:
-                raise ValueError("Max size must be 0 or more")
-            upd["max_total_gb"] = g
+        for key in ("max_games", "last_max_games"):
+            if key in b:
+                n = int(b[key])
+                if not 0 <= n <= 100000:
+                    raise ValueError("Max games must be between 0 and 100000")
+                upd[key] = n
+        for key in ("max_total_gb", "last_max_total_gb"):
+            if key in b:
+                g = float(b[key])
+                if not 0 <= g <= 1e6:
+                    raise ValueError("Max size must be 0 or more")
+                upd[key] = g
         for key, what in (("clip_before_seconds", "Clip padding"), ("clip_after_seconds", "Clip padding"),
                           ("seek_lead_seconds", "Jump-back time")):
             if key in b:

@@ -44,6 +44,10 @@ DEFAULTS = {
     # The viewer's Settings lets you pick one of the two; if you set both here, whichever is hit first wins.
     "max_games": 0,
     "max_total_gb": 0,
+    # The numbers last typed for each rule, kept while the other rule (or none) is chosen, so that switching back finds
+    # them again (0 = never set: Settings offers 50 games / 100 GB). They delete nothing themselves.
+    "last_max_games": 0,
+    "last_max_total_gb": 0,
     # League's local Live Client Data API.
     "live_client_url": "https://127.0.0.1:2999",
     # The built-in recorder films League's window (always at the loading screen, every game mode).

@@ -172,7 +172,14 @@ with sync_playwright() as p:
     pick.unlink(); pg.fill("#stClips", ""); pg.fill("#stLib", games)
     pg.screenshot(path=str(SHOTS / "ui_settings_viewer.png"), clip=pg.locator("#stLead").evaluate("""e => { const r = e.closest('.st-grid').getBoundingClientRect(), l = e.getBoundingClientRect();
         return {x: r.left, y: l.top - 70, width: r.width, height: 130}; }"""))
+    look = "(s => { const c = getComputedStyle(document.querySelector(s)); return c.color + ' ' + c.backgroundColor; })"
+    on_look = pg.evaluate(f"{look}('#stLead')"); off_look = pg.evaluate(f"{look}('#stMaxGames')")
+    ok(off_look != on_look, f"a number field that is off looks greyed out (off {off_look}, on {on_look})")
+    pg.screenshot(path=str(SHOTS / "ui_settings_limit_none.png"), clip=pg.locator("#stLimit").bounding_box())
     pg.check("input[name=limit][value=games]"); ok(pg.is_enabled("#stMaxGames") and pg.is_disabled("#stMaxGb") and pg.is_enabled("#stSave"), "choosing 'latest N games' enables only that number, and Save lights up")
+    ok(pg.evaluate(f"{look}('#stMaxGames')") == on_look and pg.evaluate(f"{look}('#stMaxGb')") == off_look,
+       "at once: the chosen rule's number looks like any field, the other one greyed out")
+    pg.screenshot(path=str(SHOTS / "ui_settings_limit_games.png"), clip=pg.locator("#stLimit").bounding_box())
     pg.fill("#stMaxGames", "1")
     ok("of 1 games" in pg.inner_text("#stUsageText") and pg.is_visible("#stUsageMeter"), "usage line updates live: " + pg.inner_text("#stUsageText"))
     pg.fill("#stLead", "1000")
@@ -208,6 +215,20 @@ with sync_playwright() as p:
     pg.fill("#stMaxGb", "250"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
     saved = json.loads((PROJ / "config.json").read_text()); ok(saved.get("max_games", 0) == 0 and saved["max_total_gb"] == 250, "switching to a size limit clears the games limit")
     ok(pg.is_hidden("#stUsageMeter") is False and "of 250 GB" in pg.inner_text("#stUsageText"), "size usage: " + pg.inner_text("#stUsageText"))
+    # each rule keeps its own number: switching does not put the other one back to 50 games / 100 GB
+    ok(pg.input_value("#stMaxGames") == "1" and saved.get("last_max_games") == 1 and saved.get("last_max_total_gb") == 250,
+       f"after switching to GB, the games number stays 1 (field {pg.input_value('#stMaxGames')}, stored {saved.get('last_max_games')})")
+    pg.click("#stClose"); pg.click("#btnSettings"); pg.wait_for_selector("#dlgSettings[open]"); settle(pg)
+    ok(pg.input_value("#stMaxGames") == "1" and pg.input_value("#stMaxGb") == "250", "reopened: both numbers are as last typed")
+    pg.check("input[name=limit][value=games]"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
+    ok(pg.input_value("#stMaxGb") == "250" and pg.input_value("#stMaxGames") == "1", "and back to games: the GB number stays 250")
+    pg.check("input[name=limit][value=gb]"); pg.fill("#stMaxGb", "300"); pg.check("input[name=limit][value=games]")
+    ok(pg.is_enabled("#stSave"), "a new number for the rule that is off still counts as a change (Save lights up)")
+    pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
+    saved = json.loads((PROJ / "config.json").read_text(encoding="utf-8"))
+    ok(saved["max_games"] == 1 and saved.get("max_total_gb", 0) == 0 and saved["last_max_total_gb"] == 300,
+       "it is remembered, but only the chosen rule is on: " + str({k: saved.get(k) for k in ("max_games", "max_total_gb", "last_max_total_gb")}))
+    pg.check("input[name=limit][value=gb]"); pg.fill("#stMaxGb", "250"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
     pg.fill("#stLead", "2500"); pg.click("#stSave"); pg.wait_for_function("document.getElementById('stMsg').textContent.startsWith('Saved')")
     ok(json.loads((PROJ / "config.json").read_text(encoding="utf-8"))["seek_lead_seconds"] == 2.5 and pg.input_value("#stLead") == "2500",
        "2500 ms is stored as 2.5 s and shown as 2500 again")
