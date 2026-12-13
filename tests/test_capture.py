@@ -361,7 +361,7 @@ if "sound" in PARTS:
     cap4.final_file = PROJ / "rec4" / "end.mp4"
     cap4._mux(True)
     def packets(v):     # [(stream, size, checksum, seconds)] of every packet
-        text = subprocess.run([ff, "-hide_banner", "-i", str(v), "-map", "0", "-c", "copy", "-f", "framemd5", "-"],
+        text = subprocess.run([full_ffmpeg(), "-hide_banner", "-i", str(v), "-map", "0", "-c", "copy", "-f", "framemd5", "-"],
                               capture_output=True, text=True).stdout
         tb = {int(m[1]): int(m[2]) / int(m[3]) for m in re.finditer(r"#tb (\d+): (\d+)/(\d+)", text)}
         rows = [[x.strip() for x in ln.split(",")] for ln in text.splitlines() if ln and not ln.startswith("#")]
@@ -389,6 +389,21 @@ if "sound" in PARTS:
     ok(onset is not None and earliest - 0.3 < onset < latest + 0.3,
        f"the sound is in step with the picture: starts at {onset} s, the clock says {earliest:.2f} to {latest:.2f} s")
     ok(theirs < mine * 0.05, f"another program's sound is not (1000 Hz strength {theirs:.2f})")
+    ok(cap4._sound is not None and cap4._sound.garbled == 0,
+       f"no piece of real sound is taken for noise: {cap4._sound.garbled if cap4._sound else '?'} replaced")
+
+    # pieces that are not sound (seen in real games: 10 ms of full-scale noise) are caught, real sound never is - even
+    # sound louder than full scale (float keeps it; the player limits it)
+    from lolrec import procaudio
+    def floats(xs): return struct.pack("<%df" % len(xs), *xs)
+    wave = [math.sin(i / 7) for i in range(960)]
+    ok(not procaudio._garbled(floats([x * 0.001 for x in wave])) and not procaudio._garbled(floats([x * 3.9 for x in wave]))
+       and not procaudio._garbled(bytes(3840)),
+       "quiet sound, sound at 4x full scale and silence are kept")
+    as16 = struct.pack("<1920h", *[int(3000 * math.sin(i / 7)) for i in range(1920)])     # 16-bit sound read as float
+    ok(procaudio._garbled(os.urandom(3840)) and procaudio._garbled(as16)
+       and procaudio._garbled(floats(wave[:500] + [math.nan] + wave[501:])) and procaudio._garbled(floats([math.inf] + wave[1:])),
+       "random data, 16-bit sound read as float, a NaN and an infinity are taken for noise")
 
 
 if "edges" in PARTS:

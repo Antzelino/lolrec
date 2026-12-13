@@ -21,9 +21,9 @@ mkdir -p obj && cd obj
   --enable-d3d11va --enable-ffnvcodec --enable-nvenc --enable-amf --enable-libvpl \
   --enable-protocol=file,pipe \
   --enable-indev=lavfi \
-  --enable-demuxer=concat,lavfi,matroska,mov,pcm_s16le \
+  --enable-demuxer=concat,lavfi,matroska,mov,pcm_s16le,pcm_f32le \
   --enable-muxer=matroska,mp4,null,image2,mjpeg \
-  --enable-decoder=h264,aac,pcm_s16le,mjpeg,wrapped_avframe,rawvideo \
+  --enable-decoder=h264,aac,pcm_s16le,pcm_f32le,mjpeg,wrapped_avframe,rawvideo \
   --enable-encoder=libx264,h264_nvenc,h264_amf,h264_qsv,aac,mjpeg,wrapped_avframe,rawvideo,pcm_s16le \
   --enable-parser=h264,aac,mjpeg \
   --enable-bsf=h264_mp4toannexb,aac_adtstoasc,extract_extradata,null \

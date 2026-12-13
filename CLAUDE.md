@@ -30,7 +30,9 @@ every point is answered (fixed, or explained why not).
 - `lolrec/capture.py` - the built-in recorder (replaced OBS). Video: ffmpeg `gfxcapture` (Windows Graphics Capture) of the League
   window (found by process name with ctypes) -> hardware H.264 (NVENC -> AMF -> QSV -> libx264; the one that worked is
   remembered in `cache/encoder.txt`) -> `video.mkv`. Sound: only the game's own - Windows 10 2004+ "process loopback" of League's process tree (`lolrec/procaudio.py`,
-  ctypes/COM, no package; the target is the owner of the filmed window) -> a second
+  ctypes/COM, no package; the target is the owner of the filmed window), **32-bit float** (Dec 2026: asked for 16-bit, Windows
+  now and then handed over 10 ms pieces of full-scale noise - in every Mayhem game, bunched around game minute 6, never in
+  the OBS recordings; a piece with impossible values is replaced with silence and counted in the log) -> a second
   ffmpeg -> `audio.mka`, padded with silence by the clock (Windows sends nothing while it is silent). No fallback to the speakers: if it
   fails, `Capture.audio_problem` says why, the game is saved without sound and the viewer shows a warning. On stop both are joined into
   `video.mp4` with `-c copy` (audio shifted by `audio_t0 - rec_start`) **while the game is on** (`lolrec/livejoin.py`, Dec 2026):

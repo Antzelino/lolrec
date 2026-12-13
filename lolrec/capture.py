@@ -370,7 +370,22 @@ class Capture:
             return text + f". Sound: none ({self.audio_problem})"
         if self._audio_t0 is None:
             return text + ". Sound: not started yet."
-        return text + f". Sound: {self._heard / 48000:.0f} s heard from the game in {time.monotonic() - self._audio_t0:.0f} s."
+        return (text + f". Sound: {self._heard / 48000:.0f} s heard from the game in {time.monotonic() - self._audio_t0:.0f} s"
+                + self._sound_notes() + ".")
+
+    def _sound_notes(self) -> str:
+        """What went wrong with the sound Windows handed over, for the log (empty when nothing did)."""
+        s = self._sound
+        if s is None:
+            return ""
+        out = ""
+        if s.garbled:
+            first = f" at video {s.first_garbled - self._rec_start:.1f} s" if self._rec_start is not None else ""
+            out += f"; {s.garbled} pieces were noise, not sound ({s.garbled_ms:.0f} ms, first{first}), replaced with silence"
+        marks = ", ".join(f"{n} {what}{'s' if n > 1 else ''}" for what, n in s.flagged.items() if n)
+        if marks:
+            out += f"; Windows marked {marks}"
+        return out
 
     def watch(self) -> None:
         """Call now and then while the game is on: says in the log when the picture or the sound stops arriving."""
@@ -787,13 +802,13 @@ class Capture:
                 log(f"WARNING: no sound will be recorded in this game - {self.audio_problem}")
                 return
         ff = find_ffmpeg()
-        cmd = [ff, "-hide_banner", "-loglevel", "error", "-y", "-f", "s16le", "-ar", str(rate), "-ac", str(ch),
+        cmd = [ff, "-hide_banner", "-loglevel", "error", "-y", "-f", "f32le", "-ar", str(rate), "-ac", str(ch),
                "-i", "pipe:0", "-ac", "2", "-c:a", "aac", "-b:a", "160k", "-f", "matroska", str(self.audio_file)]
         proc = self._aproc = _spawn(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         threading.Thread(target=_log_ffmpeg, args=(proc.stderr, "sound"), name="ffmpeg-sound-log", daemon=True).start()
         t0 = time.monotonic()
         self._audio_t0 = t0
-        bpf = 2 * ch                  # bytes per sample frame
+        bpf = 4 * ch                  # bytes per sample frame (32-bit float)
         written = 0                   # sample frames given to ffmpeg so far
         try:
             while True:
@@ -835,6 +850,6 @@ class Capture:
                 log("WARNING: ffmpeg (sound) did not finish; closing it.")
                 proc.kill()
             log(f"Capture: sound ended (ffmpeg exit code {proc.poll()}): {self._heard / rate:.0f} s heard from the game, "
-                f"{written / rate:.0f} s written.")
+                f"{written / rate:.0f} s written{self._sound_notes()}.")
         if self.audio_file.exists() and self.audio_file.stat().st_size > 0:
             self._audio_ok = True

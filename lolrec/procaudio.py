@@ -3,27 +3,37 @@ and newer). Only ctypes - there is no ready-made Python package for it, so the f
 
     s = ProcessSound(pid)
     s.start(on_data)     # raises OSError if Windows cannot do it; then calls on_data(bytes) from its own thread:
-                         # 16-bit stereo 48000 Hz, only while the program plays something (Windows sends nothing in silence)
-    s.stop()
+                         # 32-bit float stereo 48000 Hz, only while the program plays something (Windows sends nothing
+    s.stop()             # in silence)
+
+Float, not 16-bit: it is what Windows mixes in, so nothing is converted and loud moments are not clipped. And in every
+lolrec game recorded as 16-bit (Dec 2026, ARAM Mayhem around game minute 6) Windows now and then handed over a 10 ms
+piece that was not sound but full-scale noise (a "tsk"; the OBS recordings of the same moments are clean) - most likely the
+game's float data not converted. A piece with values no sound can have (beyond +-GARBLED_LIMIT) is replaced with silence
+and counted (.garbled), as is every piece Windows marks as a gap or a clock error (.flagged).
 
 The steps (all of them are COM interfaces, called through their function tables):
   ActivateAudioInterfaceAsync("VAD\\Process_Loopback", target = this program)  ->  an IAudioClient
-  IAudioClient.Initialize(shared, loopback, 48000 Hz 16-bit stereo)  ->  GetService  ->  an IAudioCaptureClient
+  IAudioClient.Initialize(shared, loopback, 48000 Hz 32-bit float stereo)  ->  GetService  ->  an IAudioCaptureClient
   then GetBuffer / ReleaseBuffer whenever Windows signals that sound is waiting."""
 from __future__ import annotations
 
+import array
 import ctypes
+import math
 import sys
+import time
 import threading
 import uuid
 from ctypes import POINTER, byref, c_long, c_uint32, c_ulong, c_ushort, c_void_p, wintypes
 
-RATE, CHANNELS, BYTES_PER_FRAME = 48000, 2, 4
+RATE, CHANNELS, BYTES_PER_FRAME = 48000, 2, 8      # float32 stereo
+GARBLED_LIMIT = 16.0     # = +24 dB above full scale: no real sound gets there, random bits read as floats nearly always do
 
 S_OK, E_NOINTERFACE = 0, -2147467262
 _LOOPBACK, _EVENTCALLBACK = 0x00020000, 0x00040000
 _AUTOCONVERT, _SRC_QUALITY = 0x80000000, 0x08000000   # Windows converts to our format if the program's own differs
-_BUFFER_SILENT = 0x2
+_BUFFER_DISCONTINUITY, _BUFFER_SILENT, _BUFFER_TIMESTAMP_ERROR = 0x1, 0x2, 0x4
 
 
 class GUID(ctypes.Structure):
@@ -117,6 +127,15 @@ class _Handler:
         return S_OK
 
 
+def _garbled(chunk: bytes) -> bool:
+    """True if this piece holds values no sound can have, or NaN/infinity (which min/max skip, the sum does not). About
+    40 us per 10 ms piece (0.4% of one core)."""
+    v = array.array("f")
+    v.frombytes(chunk[:len(chunk) // 4 * 4])
+    total = sum(v)
+    return not (total == total and abs(total) != math.inf and -GARBLED_LIMIT <= min(v) and max(v) <= GARBLED_LIMIT)
+
+
 class ProcessSound:
     def __init__(self, pid: int):
         self.pid = int(pid)
@@ -125,6 +144,10 @@ class ProcessSound:
         self._opened = threading.Event()
         self._error = None
         self.lost = None             # why the sound stopped arriving in the middle, if it did
+        self.garbled = 0             # pieces that were not sound (replaced with silence), and when the first one came
+        self.garbled_ms = 0.0
+        self.first_garbled = None    # time.monotonic()
+        self.flagged = {"gap": 0, "clock error": 0}     # pieces Windows marked: sound was lost before it / bad time stamp
 
     def start(self, on_data, timeout: float = 10.0) -> None:
         if sys.platform != "win32":
@@ -166,7 +189,7 @@ class ProcessSound:
             try:
                 client = self._activate()
                 event = kernel32.CreateEventW(None, False, False, None)
-                fmt = _WaveFormat(1, CHANNELS, RATE, RATE * BYTES_PER_FRAME, BYTES_PER_FRAME, 16, 0)
+                fmt = _WaveFormat(3, CHANNELS, RATE, RATE * BYTES_PER_FRAME, BYTES_PER_FRAME, 32, 0)   # 3 = IEEE float
                 _check(_call(client, 3, (c_long, 0), (c_ulong, _LOOPBACK | _EVENTCALLBACK | _AUTOCONVERT | _SRC_QUALITY),
                              (ctypes.c_longlong, 2_000_000), (ctypes.c_longlong, 0), (POINTER(_WaveFormat), byref(fmt)),
                              (c_void_p, None)), "setting up the sound capture")
@@ -198,6 +221,16 @@ class ProcessSound:
                     size = frames.value * BYTES_PER_FRAME
                     chunk = bytes(size) if flags.value & _BUFFER_SILENT or not data.value else ctypes.string_at(data.value, size)
                     _call(capture, 4, (c_uint32, frames.value))
+                    if flags.value & _BUFFER_DISCONTINUITY:
+                        self.flagged["gap"] += 1
+                    if flags.value & _BUFFER_TIMESTAMP_ERROR:
+                        self.flagged["clock error"] += 1
+                    if chunk and not flags.value & _BUFFER_SILENT and _garbled(chunk):
+                        chunk = bytes(size)
+                        self.garbled += 1
+                        self.garbled_ms += frames.value * 1000 / RATE
+                        if self.first_garbled is None:
+                            self.first_garbled = time.monotonic()
                     if chunk:
                         on_data(chunk)
         finally:
