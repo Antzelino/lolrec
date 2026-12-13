@@ -35,3 +35,21 @@ Things agreed on but not done yet.
     champions get their new picture.
   - *A test.* No test covers this. Add one where the fake Data Dragon learns a champion only after the game was saved,
     and the icon then appears in the viewer.
+
+- **Events beside the video.** Move the Events list from under the timeline to the right of the video, as a tall
+  column, so it reads like live captions of what the video is showing. Layout: a top part with the video on the left
+  (the Play/Mute row under it) and Events on the right; below it, across the whole width, the Show filters, the timeline
+  and the clip panel. This uses the empty right half of today's Events rows.
+  - *Width (owner's choice, Dec 2026):* one width for the whole app, set by dragging the existing resize handle (now
+    vertical, between video and Events) and remembered like the left column's (the viewer's saved preferences, kept in
+    the window's profile in the data folder), so it is the same after lolrec or the PC restarts. It is not worked out per
+    game or from the events. Only before the user has ever dragged it, it starts at a width that fits a typical row: colored square, time, icons, arrow, text, and the clip button that shows on
+    hover. The minimum is short, but wide enough for square + time + icons + the start of the text + the whole clip
+    button on hover, so even a narrow column shows enough to tell the events apart and the clip button can always be
+    clicked (and the handle is never hard to grab back).
+    A row that does not fit cuts its text off with "..." and shows the full text as a tooltip; the clip button stays
+    visible on hover.
+  - The gold multikill number at the right end of a row (`.tier` in `app.js`) goes away in this list, since the row text
+    already says "Penta Kill". It stays on the timeline markers.
+  - Rules that change: "Events minimum = exactly 3 rows" becomes "the video takes what is left of the width"; the window
+    must still never show a scrollbar. Update the README screenshots afterwards.
