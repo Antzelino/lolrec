@@ -8,7 +8,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import proc, status
+from . import livejoin, proc, status
 from .capture import Capture
 from .config import DATA, load_config
 from .liveclient import LiveClient
@@ -54,6 +54,7 @@ def keep_unfinished(library: Path) -> None:
     """Recordings that were never saved (lolrec was killed, a power cut): move them to <library>/unfinished."""
     for d in (library / ".recording").glob("*"):
         try:
+            (d / livejoin.NAME).unlink(missing_ok=True)      # (half joined: no use without the end of it)
             if any(f.is_file() and f.stat().st_size > 0 for f in d.iterdir()):
                 dest = library / "unfinished" / d.name
                 dest.parent.mkdir(exist_ok=True)

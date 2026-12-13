@@ -58,6 +58,8 @@ import winsound                                               # noqa: E402
 W, H = 640, 360
 cfg = {"video_fps": 30, "video_height": 1080, "video_bitrate_mbps": 10, "loading_timeout_seconds": 20, "record_audio": True}
 enc_file = PROJ / "cache" / "encoder.txt"
+capture.LIVE_JOIN_AFTER = 0.5     # (join during the recording almost at once: these recordings last seconds, games minutes)
+from lolrec import livejoin                                   # noqa: E402
 
 
 u32 = ctypes.WinDLL("user32")
@@ -179,6 +181,19 @@ def new_pictures(video, since=0.0):
     return (len(t) - 1) / (t[-1] - t[0]) if len(t) > 1 and t[-1] > t[0] else 0.0
 
 
+def joining_settled(w, cap) -> None:
+    """Keep the window going until joining during the recording runs with the final moment of video second 0. (Here it
+    starts 0.5 s in, before that moment has settled - the first second corrects it by up to ~70 ms; in a game it starts
+    30 s in.)"""
+    t = time.monotonic()
+    while time.monotonic() - t < 20:
+        live = cap._live
+        if live is not None and (not live.with_audio or
+                                 abs(cap._audio_t0 - cap._rec_start - live.shift) <= capture.LIVE_SHIFT_TOLERANCE / 2):
+            return
+        w.pump(0.1)
+
+
 def has_sound(video) -> bool:
     return "Audio:" in subprocess.run([ff, "-hide_banner", "-i", str(video)], capture_output=True, text=True).stderr
 
@@ -219,10 +234,12 @@ if "video" in PARTS:
     going = time.monotonic() - cap.rec_start     # video time from which the recording is judged
     flash = {}
     w.pump(2.4, flash_at=1.2, out=flash)
+    joining_settled(w, cap)
     recorded = time.monotonic() - cap.rec_start
     out = cap.stop()
     w.close()
     ok(out is not None and out.name == "video.mp4" and cap.problem is None, f"the finished video: {out} (problem: {cap.problem})")
+    ok(cap.joined == "live", f"it was joined during the recording, so it is ready at once: {cap.joined}")
     info = probe(out)
     ok((info["width"], info["height"]) == (w.win[1] // 2 * 2, w.win[2] // 2 * 2), f"the picture has the window's size: {info.get('width')}x{info.get('height')} (window {w.win[1]}x{w.win[2]})")
     ok(abs(info["fps"] - 30) < 1, f"constant 30 fps: {info['fps']}")
@@ -312,6 +329,7 @@ if "sound" in PARTS:
         "w.close()\n"
         f"open({str(playing)!r}, 'w').close()\n"
         "winsound.PlaySound(b.getvalue(), winsound.SND_MEMORY)\n", encoding="utf-8")
+    capture.TIDY = False             # (keep the raw picture and sound: joined at the end too, below, for comparison)
     cap4 = w.record("rec4")
     # a program started through Windows' own process creation is not a child of this one (a child would count as part of the game)
     subprocess.run(["powershell", "-NoProfile", "-Command",
@@ -330,8 +348,33 @@ if "sound" in PARTS:
     w.pump(1.6)
     while not played and time.monotonic() - t_tone < 10:
         w.pump(0.05)
+    joining_settled(w, cap4)
     out4 = cap4.stop()
     w.close()
+    capture.TIDY = True
+    ok(cap4.joined == "live", f"joined during the recording: {cap4.joined}")
+    # what was joined during the recording is exactly what joining afterwards makes: every picture and sound packet,
+    # at the same moment (so the sound is in step in both). (With the same place for the sound: the one at the end may be
+    # up to LIVE_SHIFT_TOLERANCE apart, which can move the first sound packet in or out.)
+    final_shift = cap4._audio_t0 - cap4._rec_start
+    cap4._audio_t0 = cap4._rec_start + (cap4.live_shift if cap4.live_shift is not None else final_shift)
+    cap4.final_file = PROJ / "rec4" / "end.mp4"
+    cap4._mux(True)
+    def packets(v):     # [(stream, size, checksum, seconds)] of every packet
+        text = subprocess.run([ff, "-hide_banner", "-i", str(v), "-map", "0", "-c", "copy", "-f", "framemd5", "-"],
+                              capture_output=True, text=True).stdout
+        tb = {int(m[1]): int(m[2]) / int(m[3]) for m in re.finditer(r"#tb (\d+): (\d+)/(\d+)", text)}
+        rows = [[x.strip() for x in ln.split(",")] for ln in text.splitlines() if ln and not ln.startswith("#")]
+        # (per stream: a sound a few ms earlier or later is stored between other pictures)
+        return sorted(((int(r[0]), i, r[4], r[5], int(r[2]) * tb[int(r[0])]) for i, r in enumerate(rows)),
+                      key=lambda x: (x[0], x[1]))
+    live_p, end_p = packets(out4), packets(cap4.final_file)
+    same = len(live_p) == len(end_p) and all((a[0], a[2], a[3]) == (b[0], b[2], b[3]) for a, b in zip(live_p, end_p))
+    apart = max((abs(a[4] - b[4]) for a, b in zip(live_p, end_p)), default=None)
+    ok(same and len(live_p) > 100 and apart < 0.0005 and abs(final_shift - cap4.live_shift) <= capture.LIVE_SHIFT_TOLERANCE,
+       f"joined during the recording = joined afterwards: {len(live_p)} and {len(end_p)} packets, "
+       f"{'the same' if same else 'DIFFERENT'}, times at most {apart * 1000:.1f} ms apart; sound placed "
+       f"{(final_shift - cap4.live_shift) * 1000:+.1f} ms from where joining afterwards puts it")
     raw = subprocess.run([full_ffmpeg(), "-v", "error", "-i", str(out4), "-map", "0:a", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
                          capture_output=True).stdout
     pcm = struct.unpack("<%dh" % (len(raw) // 2), raw)
@@ -353,18 +396,32 @@ if "edges" in PARTS:
     # a game that is gone: no sound, a reason, and the picture is still recorded
     real_pid = capture.window_pid
     capture.window_pid = lambda h: 999999
+    room = capture.MOOV_PER_PACKET, capture.MOOV_BASE, livejoin.ROOM_SECONDS, livejoin.ROOM_BASE
+    # (and too little room kept for the index, both during the recording and afterwards: the old way is used)
+    capture.MOOV_PER_PACKET, capture.MOOV_BASE, livejoin.ROOM_SECONDS, livejoin.ROOM_BASE = 0, 64, 0, 64
     cap5 = w.record("rec5")
-    w.pump(0.8)
-    room = capture.MOOV_PER_PACKET, capture.MOOV_BASE
-    capture.MOOV_PER_PACKET, capture.MOOV_BASE = 0, 64      # (and too little room kept for the index: the old way is used)
+    w.pump(1.5)
     out5 = cap5.stop()
-    capture.MOOV_PER_PACKET, capture.MOOV_BASE = room
+    capture.MOOV_PER_PACKET, capture.MOOV_BASE, livejoin.ROOM_SECONDS, livejoin.ROOM_BASE = room
     capture.window_pid = real_pid
     ok(out5 is not None and cap5.audio_problem and "not running" in cap5.audio_problem and not has_sound(out5),
        f"no game process -> a video without sound and the reason: {cap5.audio_problem}")
     b = boxes(out5) if out5 else []
     ok(probe(out5).get("duration", 0) > 0.5 and b == ["ftyp", "moov", "free 8", "mdat"],
        f"too little room for the index -> joined the slower way, still a good video with the index at the front: {b}")
+    ok(cap5.live_tried and cap5.joined == "end" and not (PROJ / "rec5" / livejoin.NAME).exists(),
+       f"... after joining during the recording failed (tried: {cap5.live_tried}, joined: {cap5.joined}), and its file is gone")
+
+    # the start of the video was corrected a lot after joining began: the sound would be off, so it is joined afterwards
+    capture.LIVE_RESTARTS = 0       # (or the joining would just start over with it)
+    cap6 = w.record("rec6")
+    w.pump(1.5)
+    tried = cap6.live_tried
+    cap6._audio_t0 += 0.1
+    out6 = cap6.stop()
+    capture.LIVE_RESTARTS = 5
+    ok(tried and cap6.joined == "end" and out6 is not None and has_sound(out6) and probe(out6).get("duration", 0) > 1,
+       f"sound/picture moment changed by 100 ms -> joined afterwards instead (tried: {tried}, joined: {cap6.joined})")
 
     # the window closes in the middle of the recording (the game was closed): what was recorded is kept
     cap2 = w.record("rec2")

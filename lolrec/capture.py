@@ -6,7 +6,8 @@ Our own ffmpeg build (tools/ffmpeg-build) takes only the pictures it needs from 
 costs the game a few more frames. NVIDIA records at constant quality: quiet moments make small files.
 Sound: only the game's own sound - Windows' "process loopback" of League's process (lolrec/procaudio.py), so music,
 voice chat and other programs are not in the video - encoded to AAC by a second ffmpeg.
-Both go to temporary files; when the game is over they are joined into one video.mp4 (no re-encoding: seconds).
+Both go to temporary files, which are joined into one video.mp4 (no re-encoding) while the game is on
+(lolrec/livejoin.py), so it is ready when the game is left; if that did not work, they are joined at the end (~5 s a GB).
 Video and sound are separate on purpose: whichever fails, the other is still saved.
 
 Everything ffmpeg runs in is tied to lolrec with a Windows "job": if lolrec dies, the recording stops with it.
@@ -47,6 +48,14 @@ REORDER_FRAMES = {"h264_nvenc": 2, "libx264": 2}
 # room kept at the front of a finished video for its index (see Capture._mux)
 MOOV_PER_PACKET = 40
 MOOV_BASE = 1_000_000
+# Joining while the game is on (lolrec/livejoin.py) starts after this many seconds of picture: by then the moment of
+# video second 0 (rec_start) has settled. If it still moves by more than LIVE_SHIFT_TOLERANCE seconds (the sound would
+# be off by that much), the live result is not used.
+LIVE_JOIN_AFTER = 30.0
+LIVE_SHIFT_TOLERANCE = 0.015
+LIVE_RESTART_WITHIN = 300.0  # (later, starting over would mean reading the whole recording again during the game)
+LIVE_RESTARTS = 5
+TIDY = True                  # tests: False keeps the raw picture and sound after saving
 
 
 class CaptureError(Exception):
@@ -318,6 +327,12 @@ class Capture:
         self.video_file = self.dir / "video.mkv"
         self.audio_file = self.dir / "audio.mka"
         self.final_file = self.dir / "video.mp4"
+        self.joined = None            # how the video was finished: "live" (during the game) or "end"
+        self.live_tried = False       # joining during the game was started
+        self.live_shift = None        # the sound's place that the live joining used (within LIVE_SHIFT_TOLERANCE of the last)
+        self._live = None
+        self._live_lock = threading.Lock()
+        self._vproc_out = None        # the file the running video ffmpeg writes
 
     # ---- public
 
@@ -337,6 +352,7 @@ class Capture:
         if self.cfg.get("record_audio", True):
             self._athread = threading.Thread(target=self._audio_loop, name="capture-audio", daemon=True)
             self._athread.start()
+        threading.Thread(target=self._live_loop, name="capture-livejoin", daemon=True).start()
 
     def describe(self) -> str:
         """One line about how the recording is doing, for the log."""
@@ -386,22 +402,36 @@ class Capture:
         """End the recording and join video + sound. Returns the finished file, or None (see .problem)."""
         log("Stopping the recording. " + self.describe())
         self._end()
-        if not self._video_parts():
-            self.problem = self.problem or "the game window could not be recorded."
-            return None
-        a_ok = self._audio_ok and self.audio_file.exists() and self.audio_file.stat().st_size > 0
         t = time.monotonic()
-        sizes = ", ".join(f"{f.name} {f.stat().st_size / 1e6:.1f} MB" for f in
-                          [*(p[0] for p in self._video_parts()), self.audio_file] if f.exists())
-        log(f"Saving: joining the picture and the sound... ({sizes}; sound {'included' if a_ok else 'NOT included'})")
+        live = self._take_live()
         try:
-            self._mux(a_ok)
-        except Exception as e:
-            log(f"WARNING: could not finish the video ({type(e).__name__}: {e})")
-            self.problem = "the video could not be finished."
-            return None
-        log(f"Saving: joined in {time.monotonic() - t:.1f} s.")
-        for f in [*(p[0] for p in self.parts), self.audio_file, self.dir / "parts.txt"]:
+            if not self._video_parts():
+                self.problem = self.problem or "the game window could not be recorded."
+                return None
+            a_ok = self._audio_ok and self.audio_file.exists() and self.audio_file.stat().st_size > 0
+            if live is not None and self._live_usable(live, a_ok) and live.finish():
+                os.replace(live.file, self.final_file)
+                self.joined, self.live_shift = "live", live.shift
+                log(f"Saving: the video was joined during the game; ready {time.monotonic() - t:.1f} s after the recording "
+                    f"ended.")
+            else:
+                if live is not None:
+                    live.close()
+                sizes = ", ".join(f"{f.name} {f.stat().st_size / 1e6:.1f} MB" for f in
+                                  [*(p[0] for p in self._video_parts()), self.audio_file] if f.exists())
+                log(f"Saving: joining the picture and the sound... ({sizes}; sound {'included' if a_ok else 'NOT included'})")
+                try:
+                    self._mux(a_ok)
+                except Exception as e:
+                    log(f"WARNING: could not finish the video ({type(e).__name__}: {e})")
+                    self.problem = "the video could not be finished."
+                    return None
+                self.joined = "end"
+                log(f"Saving: joined in {time.monotonic() - t:.1f} s.")
+        finally:
+            if live is not None and self.joined != "live":
+                live.close()
+        for f in [*(p[0] for p in self.parts), self.audio_file, self.dir / "parts.txt"] if TIDY else []:
             try:
                 f.unlink(missing_ok=True)
             except OSError:
@@ -409,13 +439,15 @@ class Capture:
         return self.final_file
 
     def abort(self) -> None:
-        """Stop filming but delete nothing."""
+        """Stop filming but delete nothing (but what the live joiner made, which is no use unfinished)."""
         self._end()
+        self._drop_live()
 
     def keep(self, folder) -> list:
         """The video could not be finished: move the raw picture and sound into `folder` and return their names. Nothing is
         kept if there is no picture at all."""
         self._end()
+        self._drop_live()
         kept = []
         parts = self._video_parts()
         if parts:
@@ -433,9 +465,94 @@ class Capture:
     def discard(self) -> None:
         log(f"Capture: removing {self.dir}.")
         self._end()
+        self._drop_live()
         shutil.rmtree(self.dir, ignore_errors=True)
 
     # ---- internals
+
+    def _live_loop(self) -> None:
+        """Start joining during the game once the picture has run LIVE_JOIN_AFTER seconds (and the sound has started, or
+        will not), and keep an eye on it. Only the first part of the picture: if it has to be restarted, everything is
+        joined at the end. If the start of the video is corrected by more than half of LIVE_SHIFT_TOLERANCE early in the
+        game (first LIVE_RESTART_WITHIN seconds; it hardly moves after the first seconds), the joining starts over."""
+        from . import livejoin
+        if not livejoin.available():
+            return
+        restarts = 0
+        while not self._stop.wait(0.5):
+            live = self._live
+            if live is not None:
+                if len(self.parts) > 1:
+                    why = "the picture is being restarted"
+                elif live.proc.poll() is not None:
+                    why = "the joiner stopped"
+                else:
+                    moved = (self._audio_t0 - self._rec_start - live.shift) if live.with_audio else 0.0
+                    if abs(moved) <= LIVE_SHIFT_TOLERANCE / 2 or time.monotonic() - self._rec_start > LIVE_RESTART_WITHIN:
+                        continue
+                    if restarts >= LIVE_RESTARTS:
+                        why = "the start of the video keeps being corrected"
+                    else:
+                        restarts += 1
+                        log(f"Capture: the start of the video was corrected by {moved * 1000:+.0f} ms; joining starts over.")
+                        self._drop_live(keep_going=True)
+                        continue
+                log(f"Capture: {why}; picture and sound will be joined at the end.")
+                self._drop_live(keep_going=True)
+                return
+            if len(self.parts) > 1:
+                return
+            if not self.parts or self._rec_start is None or time.monotonic() - self._rec_start < LIVE_JOIN_AFTER:
+                continue
+            if self._athread is not None and self._athread.is_alive() and self._audio_t0 is None:
+                continue                  # the sound is still starting
+            vp, out, ap = self._vproc, self._vproc_out, self._aproc
+            if vp is None or vp.poll() is not None or out != self.parts[0][0]:
+                log("Capture: the picture is being restarted; it will be joined with the sound at the end.")
+                return
+            sound = self._audio_t0 is not None and ap is not None and ap.poll() is None
+            shift = self._audio_t0 - self._rec_start if sound else None
+            with self._live_lock:
+                if self._stop.is_set():
+                    return
+                try:
+                    self._live = livejoin.LiveJoin(find_ffmpeg(), self.dir, out, vp, self.audio_file if sound else None,
+                                                   ap, shift, int(self.cfg.get("video_fps") or 30))
+                except Exception as e:
+                    log(f"Capture: could not start joining during the game ({type(e).__name__}: {e}); "
+                        f"it will be done at the end.")
+                    return
+            self.live_tried = True
+            log(f"Capture: joining picture and sound during the game ("
+                + (f"sound {shift:+.3f} s" if sound else "no sound") + ").")
+
+    def _take_live(self, keep_going=False):
+        with self._live_lock:
+            if keep_going and self._stop.is_set():
+                return None               # (stopping: stop() takes it)
+            live, self._live = self._live, None
+        return live
+
+    def _drop_live(self, keep_going=False) -> None:
+        live = self._take_live(keep_going)
+        if live is not None:
+            live.close()
+
+    def _live_usable(self, live, with_audio: bool) -> bool:
+        """Is what was joined during the game the same as joining now would make?"""
+        why = None
+        if len(self._video_parts()) != 1:
+            why = "the picture was restarted during the game"
+        elif live.with_audio != with_audio:
+            why = "the sound " + ("stopped" if live.with_audio else "started late")
+        elif with_audio:
+            moved = (self._audio_t0 - self._rec_start) - live.shift
+            log(f"Saving: since joining began, the start of the video was corrected by {moved * 1000:+.1f} ms.")
+            if abs(moved) > LIVE_SHIFT_TOLERANCE:
+                why = f"the sound would be {moved * 1000:+.0f} ms off"
+        if why:
+            log(f"Saving: not using what was joined during the game ({why}).")
+        return why is None
 
     def _video_parts(self) -> list:
         return [p for p in self.parts if p[0].exists() and p[0].stat().st_size > 0]
@@ -578,7 +695,7 @@ class Capture:
         started = time.monotonic()
         p = _spawn(cmd, heavy=enc == "libx264" or FAKE, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                    text=True, errors="replace")
-        self._vproc = p
+        self._vproc, self._vproc_out = p, out
         if self._stop.is_set():       # stop() came while it was starting
             self._ask_to_finish(p)
         err = deque(maxlen=20)
@@ -600,9 +717,13 @@ class Capture:
             elif key in ("drop_frames", "dup_frames", "speed"):
                 self._progress[key] = val
             elif key == "progress" and frames >= 1 and out_time is not None and out_time >= 0:
-                # the video has reached `out_time` seconds right now; the earliest such estimate is the closest one
+                # the video has reached `out_time` seconds right now; the earliest such estimate is the closest one.
+                # Not the last report (ffmpeg was asked to finish, or the window is gone): by then the encoder has handed
+                # over the pictures it held back (B-frames), out_time jumps ahead, and the estimate would be `lag` too
+                # early - which put the sound and the markers ~2 pictures late in every game until Dec 2026.
+                final = val == "end" or self._stop.is_set()
                 est = time.monotonic() - out_time - lag
-                if best is None or est < best:
+                if (best is None or est < best) and (not final or best is None):
                     best = est
                     if got:
                         part[1] = best

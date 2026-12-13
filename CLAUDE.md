@@ -33,8 +33,15 @@ every point is answered (fixed, or explained why not).
   ctypes/COM, no package; the target is the owner of the filmed window) -> a second
   ffmpeg -> `audio.mka`, padded with silence by the clock (Windows sends nothing while it is silent). No fallback to the speakers: if it
   fails, `Capture.audio_problem` says why, the game is saved without sound and the viewer shows a warning. On stop both are joined into
-  `video.mp4` with `-c copy` (audio shifted by `audio_t0 - rec_start`), in one pass: room for the index is kept at the front (`-moov_size`; `+faststart`, the fallback, writes the
-  file twice = double the wait on a hard disk). Joining is a copy, ~5 s per GB on the owner's hard disk (X: is an SMR HDD).
+  `video.mp4` with `-c copy` (audio shifted by `audio_t0 - rec_start`) **while the game is on** (`lolrec/livejoin.py`, Dec 2026):
+  30 s in (`LIVE_JOIN_AFTER`) a third ffmpeg starts reading both growing files through two Windows pipes that lolrec fills
+  (overlapped `_winapi` pipes; the pipe wait must be started by the thread that waits, Windows cancels a thread's I/O when it
+  ends) and writes `joining.mp4`; on stop the pipes close and it is ready in ~0.2 s (~0.5% of a core, no GPU). The raw files
+  stay the safety net: if the picture was restarted, the sound started/stopped, the joiner failed, or `rec_start` moved by more
+  than `LIVE_SHIFT_TOLERANCE` (15 ms; early in the game the join simply starts over), it is joined at the end as before (a copy,
+  ~5 s per GB on the owner's X: = SMR hard disk), in one pass: room for the index is kept at the front (`-moov_size`;
+  `+faststart`, the fallback, writes the file twice). `rec_start` ignores ffmpeg's last progress report (after `q` the
+  B-frames are flushed and out_time jumps: before Dec 2026 that put sound and markers ~2 frames late).
   **Picture size** = the game window's own size (the owner's choice, Dec 2026: whoever plays at a lower resolution
   needs those resources), never enlarged; `video_height` (0 by default) only scales a taller window down; never wider
   than `MAX_WIDTH` 4096 (H.264 hardware limit). The `video_bitrate_mbps` ceiling is for 1080p and grows with the pixel count.
