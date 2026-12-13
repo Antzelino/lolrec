@@ -99,13 +99,15 @@ SEPARATOR = None
 
 class Tray:
     """menu: a function returning a list of MenuItem / SEPARATOR (built fresh each time the menu opens).
-    on_click: what a left-click (or clicking a notification) does. on_end_session: Windows is shutting down."""
+    on_click: what a left-click on the icon does; on_notice_click: what clicking a notification does (the same if not
+    given). on_end_session: Windows is shutting down."""
 
-    def __init__(self, tooltip, menu, on_click, on_end_session=None):
+    def __init__(self, tooltip, menu, on_click, on_end_session=None, on_notice_click=None):
         self.tooltip = tooltip
         self.recording = False
         self.menu = menu
         self.on_click = on_click
+        self.on_notice_click = on_notice_click or on_click
         self.on_end_session = on_end_session
         self.hwnd = None
         self._queue = []
@@ -230,8 +232,10 @@ class Tray:
         try:
             if msg == WM_TRAY:
                 ev = lparam & 0xFFFF
-                if ev in (WM_LBUTTONUP, NIN_BALLOONUSERCLICK):
+                if ev == WM_LBUTTONUP:
                     self.on_click()
+                elif ev == NIN_BALLOONUSERCLICK:
+                    self.on_notice_click()
                 elif ev in (WM_RBUTTONUP, WM_CONTEXTMENU):
                     self._show_menu()
                 return 0

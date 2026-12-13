@@ -181,5 +181,39 @@ items = [m for m in app_mod.App()._menu() if m]
 line = [m for m in items if re.fullmatch(r"v0\.\d+\+?", m.text)]
 ok(len(line) == 1 and not line[0].enabled and items[-1].text == "Quit lolrec", f"a greyed-out version line above Quit: {[m.text for m in items]}")
 
+# ---------------------------------------------------------------- the picture is recorded at the game's own size
+from lolrec import capture      # noqa: E402
+d = config.DEFAULTS
+ok(capture.video_size(2560, 1440, d) == (2560, 1440) and capture.video_size(1600, 900, d) == (1600, 900)
+   and capture.video_size(3840, 2160, d) == (3840, 2160), "by default the recording is as big as the game window, never scaled")
+ok(capture.video_size(5120, 1440, d) == (4096, 1152), "a super-wide screen is narrowed to what H.264 encoders take (same shape)")
+ok(capture.video_size(2560, 1440, dict(d, video_height=1080)) == (1920, 1080)
+   and capture.video_size(1280, 720, dict(d, video_height=1080)) == (1280, 720), "a height set in config.json still limits, never enlarges")
+
+
+def ceiling(size):
+    a = capture._encoder_args("h264_nvenc", d, size)[0]
+    return float(a[a.index("-maxrate") + 1].rstrip("M"))
+
+
+ok(ceiling((1920, 1080)) == 10 and ceiling((1600, 900)) == 10 and abs(ceiling((2560, 1440)) - 17.8) < 0.01,
+   f"the busy-moment ceiling grows with a bigger picture, never shrinks: {ceiling((2560, 1440))}")
+
+# ---------------------------------------------------------------- "Game saved - click to watch it"
+heard = []
+status_mod.subscribe(lambda kind, data: heard.append(data) if kind == "notify" else None)
+status_mod.notify("Game saved: Ahri", "Win - click to watch it.", game="2026-12-13_01-00-00_Ahri")
+ok(heard and heard[-1]["game"] == "2026-12-13_01-00-00_Ahri", "a 'Game saved' notification says which game it is about")
+ok("show" not in status_mod.snapshot(), "nothing is asked of the viewer before a notification is clicked")
+status_mod.request_show("2026-12-13_01-00-00_Ahri")
+first = status_mod.snapshot()["show"]
+status_mod.request_show("2026-12-13_01-00-00_Ahri")
+again = status_mod.snapshot()["show"]
+ok(first["id"] == "2026-12-13_01-00-00_Ahri" and first["age"] < 5 and again["n"] == first["n"] + 1,
+   f"clicking it asks the viewer to show that game, each click anew: {first} {again}")
+tray_src = (PROJ / "lolrec" / "tray.py").read_text(encoding="utf-8")
+ok("elif ev == NIN_BALLOONUSERCLICK:\n                    self.on_notice_click()" in tray_src,
+   "the tray tells a click on a notification from a click on its icon")
+
 print(f"{res.count(True)} passed, {res.count(False)} failed")
 raise SystemExit(1 if False in res else 0)

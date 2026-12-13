@@ -52,9 +52,9 @@ DEFAULTS = {
     "live_client_url": "https://127.0.0.1:2999",
     # The built-in recorder films League's window (always at the loading screen, every game mode).
     "video_fps": 30,               # 60 is smoother, but about 40% bigger
-    "video_height": 1080,          # a taller game window is scaled down to this (the shape stays the same)
-    "video_quality": 30,           # lower = better picture and bigger files (about 2 GB per hour at 30)
-    "video_bitrate_mbps": 10,      # the most a busy moment may use
+    "video_height": 0,             # 0 = the game window's own size; a number = scale a taller window down to it
+    "video_quality": 30,           # lower = better picture and bigger files (about 2 GB per hour at 30, 1080p)
+    "video_bitrate_mbps": 10,      # the most a busy moment may use at 1080p (a bigger picture gets more, by its size)
     "record_audio": True,          # also record the game's own sound (not music, voice chat or other programs)
     # Start lolrec in the background when you sign in to Windows (the Windows start-up list is kept in sync with this).
     "start_with_windows": True,

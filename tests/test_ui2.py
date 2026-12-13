@@ -341,6 +341,24 @@ with sync_playwright() as p:
     now["state"] = "waiting"
     pg.evaluate("loadStatus()")          # ... and now it says it waits for a game: the one before was over
     ok(until(pg, "S.cur !== null"), "a finished game is opened even if lolrec restarted and had not reported a state for a moment")
+
+    # ---------- "Game saved - click to watch it": the open window switches to that game when the notification is clicked
+    ids = pg.evaluate("S.games.map(g => g.id)")
+    pg.evaluate(f"openGame('{ids[0]}')"); until(pg, f"S.cur && S.cur.id === '{ids[0]}'")
+    show = {"id": ids[-1], "n": 7, "age": 400.0}          # a click from long ago: a window opened later ignores it
+    pg.unroute("**/api/status")
+    pg.route("**/api/status", lambda r: r.fulfill(json={"recorder": True, "state": "waiting", "show": show}))
+    pg.evaluate("shownN = null; loadStatus()"); settle(pg)
+    ok(pg.evaluate("S.cur.id") == ids[0], "an old click is not acted on by a window opened afterwards")
+    show.update(n=8, age=0.2)                             # the notification is clicked: the window comes to the front
+    pg.evaluate("dispatchEvent(new Event('focus'))")
+    ok(until(pg, f"S.cur && S.cur.id === '{ids[-1]}'"), f"clicking the notification opens that game in the open window at once: {pg.evaluate('S.cur && S.cur.id')}")
+    pg.evaluate(f"openGame('{ids[0]}')"); until(pg, f"S.cur && S.cur.id === '{ids[0]}'")
+    pg.evaluate("loadStatus()"); settle(pg)
+    ok(pg.evaluate("S.cur.id") == ids[0], "...once: the same click does not pull you back to it later")
+    pg.evaluate("shownN = null"); show.update(n=9, age=1.0)
+    pg.evaluate("loadStatus()")
+    ok(until(pg, f"S.cur && S.cur.id === '{ids[-1]}'"), "a window opened by the click opens that game too")
     b.close()
 
 print("\nconsole/page errors:", errors or "none")

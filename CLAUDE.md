@@ -34,8 +34,15 @@ every point is answered (fixed, or explained why not).
   ffmpeg -> `audio.mka`, padded with silence by the clock (Windows sends nothing while it is silent). No fallback to the speakers: if it
   fails, `Capture.audio_problem` says why, the game is saved without sound and the viewer shows a warning. On stop both are joined into
   `video.mp4` with `-c copy` (audio shifted by `audio_t0 - rec_start`).
-  **Cost and size** (measured Dec 2026, RTX 3070, 144 Hz): 30 fps (`video_fps`), NVENC p4 constant quality (`video_quality` 30,
-  `video_bitrate_mbps` is the ceiling) with B-frames + temporal AQ (`h264_nvenc_basic` without them for old cards) - about 750 MB
+  **Picture size** = the game window's own size (the owner's choice, Dec 2026: whoever plays at a lower resolution
+  needs those resources), never enlarged; `video_height` (0 by default) only scales a taller window down; never wider
+  than `MAX_WIDTH` 4096 (H.264 hardware limit). The `video_bitrate_mbps` ceiling is for 1080p and grows with the pixel count.
+  **Cost and size** (measured Dec 2026, RTX 3070, 144 Hz, at 1080p): 30 fps (`video_fps`), NVENC p4 constant quality (`video_quality` 30,
+  `video_bitrate_mbps` is the ceiling) with B-frames + temporal AQ (`h264_nvenc_basic` without them for old cards). **Not p6 +
+  spatial AQ**: at 1440p with the card busy that made recordings choppy (12% repeats; each alone was fine) - check a change here
+  under load: a full-screen WebGL page that keeps the card at ~75 fps and shows its frame number, recorded
+  like the app, then count the frame-number steps (an idle-card benchmark says nothing). Same test at 1440p: 30 fps
+  0% repeats, 50 fps 2-3%, 60 fps 10% (choppy; the pacing patch's hold mode is off above 33 fps) - the owner records at 50 - about 750 MB
   per 20 min against 1.5 GB before, same look. Windows 10 hands a capture one picture per screen refresh: our ffmpeg is patched
   (`tools/ffmpeg-build/gfxcapture-pacing.patch`) to take only what is needed; unpatched ffmpeg (running from source with imageio's)
   costs a little more. What is left is Windows itself compositing a captured game (~6% fps when the card is flat out and the game
@@ -47,7 +54,8 @@ every point is answered (fixed, or explained why not).
   freezes (games stuck at "Saving..."). If the video ffmpeg ends while the game is on, a new part (`video.1.mkv`) is started
   and the parts are joined with the concat demuxer. Recordings are never deleted on failure (game folder, or
   `<library>/unfinished/<id>/`). `rec_start` (monotonic time of video second 0) comes from
-  ffmpeg's `-progress` reports. Files live in `<library>/.recording/<stamp>/` meanwhile. ffmpeg runs below-normal priority and
+  ffmpeg's `-progress` reports. Files live in `<library>/.recording/<stamp>/` meanwhile. ffmpeg runs at normal priority (it uses ~4% of one core at 1440p50 with NVENC, and below normal it can be late when the game
+  kept the processor busy; libx264 stays below normal) and
   inside a Windows job object, so it dies with lolrec. Facts learnt the hard way: `scale_d3d11` fails on this PC (so scaling is
   done by gfxcapture's own `width/height`); NVENC from BGRA converts with BT.601 *limited* range but ffmpeg tags the stream as RGB,
   which browsers cannot read -> `setparams` re-tags it; off-screen windows and minimised windows cannot be captured.
@@ -109,6 +117,9 @@ every point is answered (fixed, or explained why not).
 ## Key facts
 - Video time = game time + `video.offset` (median of poll clock time minus gameTime, minus the video's `rec_start`). Recording starts on the
   loading screen, so the timeline domain starts at game second 0.
+- Opening lolrec (tray, notification) always reuses an open window (`winsys._focus_viewer_window`; Windows refuses a
+  background program the foreground, so `_bring_to_front` joins the front window's input). Clicking a "Game saved"
+  notification also opens that game: `status.request_show` -> `/api/status` `show` -> app.js `loadStatus` (also on window focus).
 - The window behaves like an app: `app.js` blocks the browser's right-click menu, shortcuts (except copy/paste/select/undo, zoom,
   F5), dragging (except clips) and drops; `winsys.prepare_window_profile` turns off Edge's selection pop-up in the window's profile.
 - The viewer has no native video controls (own Play/Mute/volume). Volume never affects exports.
@@ -197,9 +208,14 @@ Never start the real app from a test copy or a worktree without the test variabl
 start-up entry at that copy, and its config/cache/log would land in the real `%LOCALAPPDATA%\lolrec`): `common.py` sets `LOLREC_DATA` (= the slot's throw-away copy), `LOLREC_TEST_DESKTOP_LOG` (desktop actions ->
 a log file, no tray) and `LOLREC_TEST_NO_PROC` (never look at the real League processes) and `LOLREC_TEST_CAPTURE=fake` (the recorder films a generated
 picture, never this PC's screen) for everything tests start. Two suites open small real windows for a few seconds on purpose:
-`capture` (films Tk test windows with the real encoder and checks the video clock with a white flash; also plays two very quiet
-tones for ~2 s - one from the test process = "the game", one from an unrelated process - and checks that only the first is recorded,
-in step with the picture) and `window` (lolrec's app window, off to the side, and Windows' folder window).
+`capture` (films plain Win32 test windows with the real encoder and checks the video clock with a white flash; also plays two
+-60 dB tones (inaudible) for ~2 s - one from the test process = "the game", one from an unrelated process - and checks that only the
+first is recorded, in step with the picture) and `window` (lolrec's app window and Windows' folder window).
+**Test windows must never get in the owner's way** (they type while tests run): `window` opens its windows on a desktop of its own
+that is never shown (`tests/hidden_desktop.py`); `capture` must film on the real screen (WGC does not draw other desktops), so its
+windows open at the bottom of the stack without activation - not Tk (it always takes the keyboard), not WS_EX_TOOLWINDOW or
+WS_EX_NOACTIVATE (WGC refuses those). Muting a test sound in the mixer mutes it for the recorder too (and Windows remembers
+python.exe's volume: never call `waveOutSetVolume` in a test).
 Tests must never touch the owner's real desktop or data: no paths outside `tests/.work` (on Windows `/proc/x` is just `C:\proc\x`),
 no recording of the real screen or game, and "Show in folder" / "Copy file" only write to `tests/.work/desktop<N>.log`
 while `LOLREC_TEST_DESKTOP_LOG` is set (run_all sets it for each test viewer).

@@ -15,9 +15,23 @@ _now = {"state": None, "champion": None, "mode": None, "since": None, "warning":
 # screen) | "recording" (the game is running) | "saving" (game over, storing the video)
 
 
+_show = {"id": None, "n": 0, "at": 0.0}     # the last "show this game" request (clicking a "Game saved" notification)
+
+
 def snapshot() -> dict:
     with _lock:
-        return dict(_now)
+        out = dict(_now)
+        if _show["id"]:
+            out["show"] = {"id": _show["id"], "n": _show["n"], "age": round(time.time() - _show["at"], 1)}
+        return out
+
+
+def request_show(game_id: str) -> None:
+    """Ask the viewer to open this game (it looks at /api/status every few seconds, and at once when its window comes
+    to the front)."""
+    with _lock:
+        _show.update(id=game_id, n=_show["n"] + 1, at=time.time())
+    log(f"Asked the viewer to show {game_id}.")
 
 
 def set_recorder(on: bool) -> None:
@@ -51,10 +65,11 @@ def clear_warning() -> None:
     _emit("state", None)
 
 
-def notify(title: str, text: str, level: str = "info") -> None:
-    """A one-off message (the tray shows it as a Windows notification). level: info | warning."""
+def notify(title: str, text: str, level: str = "info", game: str | None = None) -> None:
+    """A one-off message (the tray shows it as a Windows notification). level: info | warning. game: the game it is
+    about (clicking the notification opens it)."""
     log(f"Notification: {title} | {text}")
-    _emit("notify", {"title": title, "text": text, "level": level})
+    _emit("notify", {"title": title, "text": text, "level": level, "game": game})
 
 
 def subscribe(fn) -> None:

@@ -328,7 +328,7 @@ class Session:
                  best["label"].split(": ")[-1] if best else "", "" if self.game["video"] else "no video"]
         status.notify(f"Game saved: {self._my_champion() or 'League game'}",
                       " · ".join(p for p in parts if p) + " - click to watch it.",
-                      "info" if self.game["video"] else "warning")
+                      "info" if self.game["video"] else "warning", game=self.id)
         for m in multis:
             if m["tier"] >= 5:
                 log("  *** PENTAKILL! ***")

@@ -1,13 +1,13 @@
 """lolrec's own window: the command that opens it is Edge/Chrome in "app" mode with a profile of its own, the tray's
 "Open lolrec" asks for it, and the real window appears, is called "LoL Recorder", and leaves nothing running when closed.
-(The real window is opened for a few seconds, off to the side; it never touches your own browser or its profile.)
+(The real windows are opened for a few seconds on a desktop of the tests' own that is never on screen - see hidden_desktop.py;
+they never touch your own browser or its profile.)
 
 Parts, so that run_all can run them side by side:
     py test_window.py app        # the window itself
     py test_window.py dialog     # Windows' folder window behind "Browse..." """
 import ctypes
 import json
-import subprocess
 import sys
 import time
 from ctypes import wintypes
@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import BASE, DESKTOP_LOG, PROJ
+from hidden_desktop import HiddenDesktop
 
 sys.path.insert(0, str(PROJ))
 import psutil                                         # noqa: E402
@@ -57,6 +58,7 @@ winsys.open_viewer(BASE + "/")
 ok(f"open-viewer\t{BASE}/" in DESKTOP_LOG.read_text(encoding="utf-8"), "'Open lolrec' asks to open the viewer (only logged under the tests)")
 
 PROFILE = PROJ / "cache" / "window"
+desk = HiddenDesktop()      # the real windows open there: never in front of you
 user32 = ctypes.windll.user32
 proto = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 
@@ -128,10 +130,9 @@ def wait(cond, secs, what):
     return None
 
 
-if "app" in PARTS:
-    # the real window, positioned off to the side so it does not get in the way
-    p = subprocess.Popen(cmd + ["--window-position=-3000,100"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL)
+def app_part():
+    # the real window (on the hidden desktop, and off to the side there too)
+    desk.start(cmd + ["--window-position=-3000,100"])
     w = wait(lambda: [x for x in tree_windows() if x[1] == winsys.PAGE_TITLE], 25, "the window")
     ok(w, f"the window appears and is called exactly {winsys.PAGE_TITLE!r}: {tree_windows()}")
     if w:
@@ -147,11 +148,13 @@ if "app" in PARTS:
             pass
 
     # "Quit lolrec": the window is closed with it (found by its profile, so no other browser window is ever touched)
-    p = subprocess.Popen(cmd + ["--window-position=-3000,100"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL)
+    desk.start(cmd + ["--window-position=-3000,100"])
     w = wait(lambda: [x for x in tree_windows() if x[1] == winsys.PAGE_TITLE], 25, "the window")
     ok(w, "the window is open again")
     if w:
+        # the tray's "Open lolrec" / a click on a notification while the window is open: that window is used, never a second
+        ok(winsys._focus_viewer_window() and len([x for x in tree_windows() if x[1] == winsys.PAGE_TITLE]) == 1,
+           "with the window open, opening lolrec uses that window (even where Windows does not let it come to the front)")
         n = winsys.close_app_windows()
         ok(n >= 1, f"quitting finds lolrec's window ({n})")
         gone = wait(lambda: not browser_pids(), 20, "exit")
@@ -161,6 +164,10 @@ if "app" in PARTS:
             psutil.Process(pid).kill()
         except psutil.Error:
             pass
+
+
+if "app" in PARTS:
+    desk.run(app_part)
 
 if "dialog" in PARTS:
     # "Browse..." in Settings: Windows' real folder window. It opens on the test folder, and its buttons are pressed for it
@@ -185,7 +192,8 @@ if "dialog" in PARTS:
         """Open the folder window, press `button` (1 = Select folder, 2 = Cancel). Returns (window found, its answer)."""
         title = f"lolrec test: choose a folder ({button})"
         answer = {}
-        t = threading.Thread(target=lambda: answer.update(path=winsys._folder_dialog(str(PROJ / "games"), title)), daemon=True)
+        t = threading.Thread(target=lambda: answer.update(path=desk.run(winsys._folder_dialog, str(PROJ / "games"), title)),
+                             daemon=True)
         t.start()
         user32.FindWindowW.restype = wintypes.HWND
         hwnd = wait(lambda: user32.FindWindowW("#32770", title), 15, "the folder window")
@@ -199,11 +207,12 @@ if "dialog" in PARTS:
         return bool(hwnd), answer.get("path", "no answer")
 
 
-    found, path = folder_window(1)
+    found, path = desk.run(folder_window, 1)
     ok(found and path == str(PROJ / "games"), f"the folder window opens at the current folder, and 'Select folder' returns it: {path!r}")
-    found, path = folder_window(2)
+    found, path = desk.run(folder_window, 2)
     ok(found and path is None, f"Cancel chooses nothing: {path!r}")
 
+desk.close()
 fails = res.count(False)
 print(f"{res.count(True)} passed, {fails} failed")
 raise SystemExit(1 if fails else 0)

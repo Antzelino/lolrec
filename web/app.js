@@ -202,9 +202,19 @@ async function loadStorage() {
 async function refreshLists() { await loadGames(); await loadStorage(); }
 
 /* ============================================================ recorder status (when lolrec runs with its recorder) */
-let recWas = null, openTries = 0;
+let recWas = null, openTries = 0, shownN = null;
 async function loadStatus() {
   let s; try { s = await api("/api/status"); } catch { return; }
+  // "Game saved - click to watch it": the notification was clicked, so open that game (a window opened by that click sees
+  // the request on its first look; an older one is not acted on again)
+  if (s.show && s.show.n !== shownN) {
+    const fresh = shownN !== null || s.show.age < 30;
+    shownN = s.show.n;
+    if (fresh) {
+      try { await refreshLists(); } catch {}
+      if (S.games.some(g => g.id === s.show.id) && S.cur?.id !== s.show.id) await openGame(s.show.id);
+    }
+  }
   const box = $("#recStatus"), warn = $("#recWarn"), st = s.state;
   box.hidden = !s.recorder;
   warn.hidden = !(s.recorder && s.warning); warn.textContent = s.warning || "";
@@ -1259,6 +1269,7 @@ $("#stSave").onclick = async () => {
   requestAnimationFrame(tick);
   setInterval(() => { if (!document.hidden) refreshLists().catch(() => {}); }, 10000);
   loadStatus(); setInterval(() => { if (!document.hidden) loadStatus(); }, 3000);
+  addEventListener("focus", () => loadStatus());      // (brought to the front by a notification click: act at once)
   api("/api/move").then(m => moveRunning(m) && followMove()).catch(() => {});   // (a move started before the page was opened)
 })();
 

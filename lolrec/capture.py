@@ -34,7 +34,9 @@ GAME_EXE = "league of legends.exe"
 FAKE = os.environ.get("LOLREC_TEST_CAPTURE") == "fake"
 NO_WINDOW = os.environ.get("LOLREC_TEST_CAPTURE") == "none"      # ... or a game window that can never be found
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-_BELOW_NORMAL = 0x00004000   # ffmpeg should never take CPU time away from the game
+_BELOW_NORMAL = 0x00004000   # an ffmpeg that does heavy processor work (libx264) must never take it away from the game
+_NORMAL = 0x00000020         # the others use little processor, but must be on time: below normal, a game that keeps
+                             # the processor busy could make them late (a stutter in the recording)
 
 # Order to try the video encoders in (the one that worked last time goes first; see _encoder_order).
 # "h264_nvenc_basic" is for older NVIDIA cards that cannot do the extra compression tricks.
@@ -170,8 +172,9 @@ def _bind_to_job(proc: subprocess.Popen) -> None:
         log(f"(could not tie ffmpeg to lolrec: {e})")
 
 
-def _spawn(cmd, **kw) -> subprocess.Popen:
-    p = subprocess.Popen(cmd, creationflags=_NOWIN | _BELOW_NORMAL, **kw)
+def _spawn(cmd, heavy=False, **kw) -> subprocess.Popen:
+    """Start an ffmpeg (tied to lolrec); heavy = it does the encoding on the processor (lower priority than the game)."""
+    p = subprocess.Popen(cmd, creationflags=_NOWIN | (_BELOW_NORMAL if heavy else _NORMAL), **kw)
     _bind_to_job(p)
     return p
 
@@ -203,20 +206,30 @@ def _even(n: float) -> int:
 
 
 def video_size(win_w: int, win_h: int, cfg: dict):
-    """The picture size to record: the window's own size, at most video_height tall (the shape never changes)."""
-    cap = int(cfg.get("video_height") or 1080)
-    if win_h <= cap:
+    """The picture size to record: the window's own size (the size the game is played at), or at most video_height
+    tall if that is set (the shape never changes). Never wider than 4096: the graphics cards' H.264 encoders stop
+    there (a super-wide 5120x1440 screen is recorded at 4096x1152)."""
+    cap = int(cfg.get("video_height") or 0) or win_h
+    scale = min(1.0, cap / win_h, MAX_WIDTH / win_w)
+    if scale >= 1.0:
         return _even(win_w), _even(win_h)
-    return _even(win_w * cap / win_h), _even(cap)
+    return _even(win_w * scale), _even(win_h * scale)
 
 
-def _encoder_args(enc: str, cfg: dict):
+MAX_WIDTH = 4096
+
+
+def _encoder_args(enc: str, cfg: dict, size=(1920, 1080)):
     """(output options, filter to add after the capture) for one encoder."""
     fps = int(cfg.get("video_fps") or 30)
     quality = int(cfg.get("video_quality") or 30)      # lower = better picture, bigger file
-    mbps = float(cfg.get("video_bitrate_mbps") or 10)  # the most a busy moment may use
+    # the most a busy moment may use; the setting is for 1080p, a bigger picture gets more (never less)
+    mbps = round(float(cfg.get("video_bitrate_mbps") or 10) * max(1.0, size[0] * size[1] / (1920 * 1080)), 1)
     peak = ["-maxrate", f"{mbps:g}M", "-bufsize", f"{mbps * 2:g}M", "-g", str(fps * 2)]
     if enc.startswith("h264_nvenc"):
+        # p4, no spatial AQ: p6 + spatial AQ (a slightly better picture) at 1440p made the recording choppy while the
+        # graphics card was busy with the game (12% repeated pictures, uneven steps; measured Dec 2026, RTX 3070) -
+        # either one alone was fine, but p4 is enough
         args = ["-c:v", "h264_nvenc", "-preset", "p4", "-tune", "hq", "-multipass", "disabled", "-rc", "vbr",
                 "-cq", str(quality), "-b:v", "0", "-delay", "0", *peak]
         if enc == "h264_nvenc":       # about 15% smaller at the same quality (RTX 20 series and newer)
@@ -242,7 +255,7 @@ _COLOR_TAGS = ["-vf", "setparams=colorspace=smpte170m:color_primaries=bt709:colo
 def _video_command(ff, win, enc, cfg, out: Path, size):
     hwnd = win[0]
     fps = int(cfg.get("video_fps") or 30)
-    args, tail = _encoder_args(enc, cfg)
+    args, tail = _encoder_args(enc, cfg, size)
     if FAKE:
         # a moving test picture instead of the window; always the processor
         src = f"testsrc2=size=640x360:rate={fps}"
@@ -550,7 +563,8 @@ class Capture:
         out.unlink(missing_ok=True)
         log("Capture: starting ffmpeg: " + subprocess.list2cmdline(cmd))
         started = time.monotonic()
-        p = _spawn(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
+        p = _spawn(cmd, heavy=enc == "libx264" or FAKE, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                   text=True, errors="replace")
         self._vproc = p
         if self._stop.is_set():       # stop() came while it was starting
             self._ask_to_finish(p)

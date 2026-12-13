@@ -57,11 +57,11 @@ Nothing to do: just play. lolrec runs in the background from the moment you sign
 it waits). It records every game by itself and shows a Windows notification when a game is saved - click it to watch the game.
 
 **What is recorded:** the League game window (not the rest of your screen - other windows on top of it are not in the video),
-at the window's own size but at most 1080p, 30 frames per second, made by your graphics card (NVIDIA, AMD or Intel; the
+at the size you play at (a 1440p game is recorded in 1440p, a 900p one in 900p), 30 frames per second, made by your graphics card (NVIDIA, AMD or Intel; the
 processor does it if there is none) so the game is slowed down as little as possible. The sound is **the game's own sound only** (Windows can record
-one program's sound by itself; this needs Windows 10 version 2004 or newer) - not your music, Discord or voice chat, and it does not matter which speakers or headset you use. One hour is about 2 GB (less when little is happening; NVIDIA cards - other cards make bigger files).
-You can change this in `config.json` (add the line; the file only lists what differs from the usual): `video_height` (e.g. 720), `video_fps` (60 is smoother, about 40% bigger),
-`video_quality` (default 30; lower = better picture and bigger files), `video_bitrate_mbps` (the most a busy moment may use)
+one program's sound by itself; this needs Windows 10 version 2004 or newer) - not your music, Discord or voice chat, and it does not matter which speakers or headset you use. One hour at 1080p is about 2 GB (less when little is happening; more at a bigger size, about 3 GB at 1440p; NVIDIA cards - other cards make bigger files).
+You can change this in `config.json` (add the line; the file only lists what differs from the usual): `video_height` (e.g. 1080 to record a bigger game window smaller; never enlarges), `video_fps` (60 is smoother, about 40% bigger),
+`video_quality` (default 30; lower = better picture and bigger files, e.g. 25 is clearly sharper and about 1.7× bigger), `video_bitrate_mbps` (the most a busy moment may use at 1080p, default 10, more for a bigger picture; raise it when you raise the quality, e.g. 20)
 and `record_audio` (false = no sound).
 
 **What recording costs the game:** Windows itself takes a little as soon as anything films a window. With a frame-rate limit

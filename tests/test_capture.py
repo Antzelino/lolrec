@@ -1,5 +1,6 @@
-"""The built-in recorder for real: it films an actual window on this PC (small test windows that appear for a few seconds
-in the bottom-right corner of the screen), with the real encoder and, if this PC has speakers, the real sound capture.
+"""The built-in recorder for real: it films an actual window on this PC (small test windows that open for a few seconds
+in the bottom-right corner of the screen, behind your other windows and without taking the keyboard), with the real encoder and, if this PC has
+speakers, the real sound capture (with tones too quiet to hear).
 Checks the picture, the size, the colour tags, the sound, that the video's clock matches the computer's clock (a white
 flash at a known moment must show up at the right time in the file) and that the recording survives the window closing.
 
@@ -52,7 +53,6 @@ try:
     ctypes.windll.shcore.SetProcessDpiAwareness(2)
 except Exception:
     pass
-import tkinter as tk                                          # noqa: E402
 import winsound                                               # noqa: E402
 
 W, H = 640, 360
@@ -60,24 +60,88 @@ cfg = {"video_fps": 30, "video_height": 1080, "video_bitrate_mbps": 10, "loading
 enc_file = PROJ / "cache" / "encoder.txt"
 
 
+u32 = ctypes.WinDLL("user32")
+g32 = ctypes.WinDLL("gdi32")
+u32.CreateWindowExW.restype = wt.HWND
+u32.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                ctypes.c_int, wt.HWND, wt.HMENU, wt.HINSTANCE, wt.LPVOID]
+u32.DefWindowProcW.restype = ctypes.c_ssize_t
+u32.DefWindowProcW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+u32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT]
+u32.GetDC.restype = wt.HDC
+u32.GetDC.argtypes = [wt.HWND]
+u32.ReleaseDC.argtypes = [wt.HWND, wt.HDC]
+u32.FillRect.argtypes = [wt.HDC, ctypes.POINTER(wt.RECT), wt.HBRUSH]
+u32.GetClientRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
+u32.DestroyWindow.argtypes = [wt.HWND]
+u32.GetForegroundWindow.restype = wt.HWND
+u32.AdjustWindowRectEx.argtypes = [ctypes.POINTER(wt.RECT), wt.DWORD, wt.BOOL, wt.DWORD]
+u32.PeekMessageW.argtypes = [ctypes.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT, wt.UINT]
+u32.TranslateMessage.argtypes = [ctypes.POINTER(wt.MSG)]
+u32.DispatchMessageW.argtypes = [ctypes.POINTER(wt.MSG)]
+g32.CreateSolidBrush.restype = wt.HBRUSH
+g32.CreateSolidBrush.argtypes = [wt.COLORREF]
+g32.DeleteObject.argtypes = [wt.HGDIOBJ]
+
+
+class _WndClass(ctypes.Structure):
+    _fields_ = [("style", wt.UINT), ("lpfnWndProc", ctypes.c_void_p), ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int),
+                ("hInstance", wt.HINSTANCE), ("hIcon", wt.HICON), ("hCursor", wt.HANDLE), ("hbrBackground", wt.HBRUSH),
+                ("lpszMenuName", wt.LPCWSTR), ("lpszClassName", wt.LPCWSTR)]
+
+
+_wc = _WndClass(lpfnWndProc=ctypes.cast(u32.DefWindowProcW, ctypes.c_void_p).value, lpszClassName="lolrecCaptureTest",
+                hbrBackground=g32.CreateSolidBrush(0))
+u32.RegisterClassW(ctypes.byref(_wc))
+STYLE, EXSTYLE = 0x00CF0000, 0    # an ordinary window (Windows will not film a "tool" or "no-activate" one); it is shown without activating it
+BLACK, WHITE, YELLOW = (g32.CreateSolidBrush(c) for c in (0x000000, 0xFFFFFF, 0x00CCFF))
+
+
 class Window:
-    """The test window that gets filmed: a box that never stands still."""
+    """The test window that gets filmed: a box that never stands still. It is a plain Windows window that opens behind
+    your other windows and never takes the keyboard (Windows films a covered window just the same; it cannot film one
+    that is minimised or off the screen)."""
 
     def __init__(self, place: int):
-        self.root = tk.Tk()
-        self.root.title("lolrec capture test (this window closes by itself)")
-        x = max(0, self.root.winfo_screenwidth() - (W + 40) * (place + 1))
-        self.root.geometry(f"{W}x{H}+{x}+{self.root.winfo_screenheight() - H - 100}")
-        self.canvas = tk.Canvas(self.root, width=W, height=H, bg="black", highlightthickness=0)
-        self.canvas.pack()
-        self.box = self.canvas.create_rectangle(0, 140, 60, 200, fill="#ffcc00")
-        self.root.update()
-        hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id()) or self.root.winfo_id()
-        rect = wt.RECT()
-        ctypes.windll.user32.GetClientRect(hwnd, ctypes.byref(rect))
-        self.win = (hwnd, rect.right, rect.bottom)
+        x = max(0, u32.GetSystemMetrics(0) - (W + 40) * (place + 1))
+        self.hwnd = u32.CreateWindowExW(EXSTYLE, "lolrecCaptureTest", "lolrec capture test (this window closes by itself)",
+                                        STYLE, x, u32.GetSystemMetrics(1) - H - 100, 100, 100, None, None, None, None)
+        self.bg = BLACK
+        self.resize(W, H, show=True)
         self.x, self.dx = 0, 6
         self.drawn = []       # when each new picture was put up
+        self.draw()
+
+    def resize(self, w, h, show=False):
+        """Give the window a drawing area of w x h (behind every other window, without taking the keyboard)."""
+        r = wt.RECT(0, 0, w, h)
+        u32.AdjustWindowRectEx(ctypes.byref(r), STYLE, False, EXSTYLE)
+        flags = 0x2 | 0x10 | (0x40 if show else 0x4)       # NOMOVE | NOACTIVATE | (SHOWWINDOW, else NOZORDER)
+        u32.SetWindowPos(self.hwnd, wt.HWND(1), 0, 0, r.right - r.left, r.bottom - r.top, flags)   # HWND_BOTTOM
+        rect = wt.RECT()
+        u32.GetClientRect(self.hwnd, ctypes.byref(rect))
+        self.win = (self.hwnd, rect.right, rect.bottom)
+        self.messages()
+
+    def messages(self):
+        msg = wt.MSG()
+        while u32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 1):      # PM_REMOVE
+            u32.TranslateMessage(ctypes.byref(msg))
+            u32.DispatchMessageW(ctypes.byref(msg))
+
+    def draw(self):
+        dc = u32.GetDC(self.hwnd)
+        rect = wt.RECT()
+        u32.GetClientRect(self.hwnd, ctypes.byref(rect))
+        u32.FillRect(dc, ctypes.byref(rect), self.bg)
+        u32.FillRect(dc, ctypes.byref(wt.RECT(self.x, 140, self.x + 60, 200)), YELLOW)
+        u32.ReleaseDC(self.hwnd, dc)
+        g32.GdiFlush()
+        self.messages()
+
+    def close(self):
+        u32.DestroyWindow(self.hwnd)
+        self.messages()
 
     def pump(self, seconds, flash_at=None, out=None):
         """Keep the window alive and moving (frames only arrive from a window that changes) for `seconds`."""
@@ -87,13 +151,12 @@ class Window:
             self.x += self.dx
             if not 0 <= self.x <= W - 60:
                 self.dx = -self.dx
-            self.canvas.coords(self.box, self.x, 140, self.x + 60, 200)
             if flash_at is not None and not flashed and time.monotonic() - start >= flash_at:
-                self.canvas.configure(bg="white")
-                self.root.update()
+                self.bg = WHITE
+                self.draw()
                 out["flash"] = time.monotonic()
                 flashed = True
-            self.root.update()
+            self.draw()
             self.drawn.append(time.monotonic())
             time.sleep(0.008)
 
@@ -103,7 +166,7 @@ class Window:
         t0 = time.monotonic()
         cap.start()
         while not cap.wait_for_picture(0.02) and time.monotonic() - t0 < 15:
-            self.root.update()
+            self.messages()
         cap.first_after = time.monotonic() - t0
         return cap
 
@@ -125,6 +188,7 @@ if "video" in PARTS:
     w = Window(0)
     cap = w.record("rec1")
     ok(cap.wait_for_picture(0), f"the first picture arrived after {cap.first_after:.1f} s")
+    ok(u32.GetForegroundWindow() != w.hwnd, "the test window opened without taking the keyboard")
     # Let the recording get going before measuring it: started on a busy PC, ffmpeg begins behind and fills the first
     # moments with repeated pictures. (A recorder that stutters keeps adding repeats, and is measured after 4 s anyway.)
     t, repeats, since = time.monotonic(), None, time.monotonic()
@@ -138,7 +202,7 @@ if "video" in PARTS:
     w.pump(2.4, flash_at=1.2, out=flash)
     recorded = time.monotonic() - cap.rec_start
     out = cap.stop()
-    w.root.destroy()
+    w.close()
     ok(out is not None and out.name == "video.mp4" and cap.problem is None, f"the finished video: {out} (problem: {cap.problem})")
     info = probe(out)
     ok((info["width"], info["height"]) == (w.win[1] // 2 * 2, w.win[2] // 2 * 2), f"the picture has the window's size: {info.get('width')}x{info.get('height')} (window {w.win[1]}x{w.win[2]})")
@@ -188,9 +252,15 @@ if "video" in PARTS:
        and got["light"][1] > 200 and got["played"] > 0.2, f"Edge plays it and can jump in it: {got}")
 
 
-# ---- the sound: only the game's own. This test process is "the game" and plays 440 Hz (very quietly); another program
+# ---- the sound: only the game's own. This test process is "the game" and plays 440 Hz (too quietly to hear); another program
 # that has nothing to do with it plays 1000 Hz at the same time, and must not be in the recording.
-def tone(freq, secs, amp=0.08):
+# How loud the test tones are: -60 dB (a thousandth of full loudness), too faint to hear at a normal volume, yet the
+# recorder gets every bit of them (Windows hands it the sound digitally, before your speakers: no noise drowns them).
+# (Muting them in Windows' volume mixer does not work: the recorder hears what the mixer lets through, as with the game.)
+AMP = 0.001
+
+
+def tone(freq, secs, amp=AMP):
     n = int(44100 * secs)
     b = io.BytesIO()
     wv = wave.open(b, "wb"); wv.setnchannels(1); wv.setsampwidth(2); wv.setframerate(44100)
@@ -216,7 +286,7 @@ if "sound" in PARTS:
         "n = int(44100 * 2.5)\n"
         "b = io.BytesIO()\n"
         "w = wave.open(b, 'wb'); w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)\n"
-        "w.writeframes(b''.join(struct.pack('<h', int(0.08 * 32767 * math.sin(2 * math.pi * 1000 * i / 44100))) for i in range(n)))\n"
+        f"w.writeframes(b''.join(struct.pack('<h', int({AMP} * 32767 * math.sin(2 * math.pi * 1000 * i / 44100))) for i in range(n)))\n"
         "w.close()\n"
         f"open({str(playing)!r}, 'w').close()\n"
         "winsound.PlaySound(b.getvalue(), winsound.SND_MEMORY)\n", encoding="utf-8")
@@ -239,12 +309,12 @@ if "sound" in PARTS:
     while not played and time.monotonic() - t_tone < 10:
         w.pump(0.05)
     out4 = cap4.stop()
-    w.root.destroy()
+    w.close()
     raw = subprocess.run([full_ffmpeg(), "-v", "error", "-i", str(out4), "-map", "0:a", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
                          capture_output=True).stdout
     pcm = struct.unpack("<%dh" % (len(raw) // 2), raw)
     mine, theirs = strength(pcm, 8000, 440), strength(pcm, 8000, 1000)
-    ok(cap4.audio_problem is None and mine > 50, f"the game's own sound is in the recording (440 Hz strength {mine:.0f})")
+    ok(cap4.audio_problem is None and mine > 50 * AMP / 0.08, f"the game's own sound is in the recording (440 Hz strength {mine:.2f})")
     # the sound is in step with the picture: its first moment is where the computer's clock says it started
     peak = max(abs(x) for x in pcm)
     onset = next((i / 8000 for i in range(0, len(pcm) - 80, 80) if max(abs(x) for x in pcm[i:i + 80]) > peak * 0.2), None)
@@ -253,7 +323,7 @@ if "sound" in PARTS:
     latest = max(earliest, (played[0] - TONE if played else t_tone) - cap4.rec_start)
     ok(onset is not None and earliest - 0.3 < onset < latest + 0.3,
        f"the sound is in step with the picture: starts at {onset} s, the clock says {earliest:.2f} to {latest:.2f} s")
-    ok(theirs < mine * 0.05, f"another program's sound is not (1000 Hz strength {theirs:.1f})")
+    ok(theirs < mine * 0.05, f"another program's sound is not (1000 Hz strength {theirs:.2f})")
 
 
 if "edges" in PARTS:
@@ -271,11 +341,11 @@ if "edges" in PARTS:
     # the window closes in the middle of the recording (the game was closed): what was recorded is kept
     cap2 = w.record("rec2")
     w.pump(1.5)               # (long enough to be past a slow start, which would count against the smoothness below)
-    w.root.geometry(f"{W + 160}x{H + 90}")     # the window changes size in the middle of the recording
+    w.resize(W + 160, H + 90)     # the window changes size in the middle of the recording
     resized = time.monotonic() - cap2.rec_start
     w.pump(2.0)
     recorded = time.monotonic() - cap2.rec_start
-    w.root.destroy()                            # the window is gone while ffmpeg still films it
+    w.close()                            # the window is gone while ffmpeg still films it
     time.sleep(0.8)
     t = time.monotonic()
     out2 = cap2.stop()

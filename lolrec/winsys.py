@@ -239,7 +239,8 @@ def _find_app_browser() -> Path | None:
 
 
 def _focus_viewer_window() -> bool:
-    """If lolrec's window is already open, bring it to the front. (A browser tab that shows the viewer is left alone.)"""
+    """If lolrec's window is already open, bring it to the front and return True. (A browser tab that shows the viewer
+    is left alone.)"""
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.windll.user32
@@ -266,7 +267,34 @@ def _focus_viewer_window() -> bool:
     hwnd = found[0]
     if user32.IsIconic(hwnd):
         user32.ShowWindow(hwnd, 9)   # SW_RESTORE
-    return bool(user32.SetForegroundWindow(hwnd))
+    if not _bring_to_front(hwnd):
+        log("lolrec's window is open but Windows did not let it come to the front (it flashes on the taskbar instead).")
+    return True       # it is open: never open a second one
+
+
+def _bring_to_front(hwnd) -> bool:
+    """SetForegroundWindow, which Windows refuses to a program in the background - such as lolrec after a click on its
+    notification (the click goes to Windows, not to lolrec). Joining the input of the window in front for a moment
+    makes it count as the user's own switch."""
+    import ctypes
+    from ctypes import wintypes
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
+    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.BringWindowToTop.argtypes = [wintypes.HWND]
+    if user32.SetForegroundWindow(hwnd):
+        return True
+    front = user32.GetForegroundWindow()
+    theirs = user32.GetWindowThreadProcessId(front, None) if front else 0
+    mine = kernel32.GetCurrentThreadId()
+    joined = bool(theirs and theirs != mine and user32.AttachThreadInput(mine, theirs, True))
+    try:
+        user32.BringWindowToTop(hwnd)
+        return bool(user32.SetForegroundWindow(hwnd)) or user32.GetForegroundWindow() == hwnd
+    finally:
+        if joined:
+            user32.AttachThreadInput(mine, theirs, False)
 
 
 def prepare_window_profile() -> None:

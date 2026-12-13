@@ -61,6 +61,7 @@ class App:
         self.recorder = None
         self.parent_gone = False
         self._last_open = 0.0
+        self._notice_game = None      # the game the last notification was about ("Game saved: ... click to watch it")
 
     # ---------------------------------------------------------------- parts
 
@@ -143,6 +144,12 @@ class App:
         from .server import url
         threading.Thread(target=winsys.open_viewer, args=(url(),), daemon=True).start()
 
+    def _notice_clicked(self) -> None:
+        """A click on the last notification: open lolrec on the game it was about."""
+        if self._notice_game:
+            status.request_show(self._notice_game)
+        self.open_viewer()
+
     def quit(self, code=EXIT_QUIT) -> None:
         if self.exit_code is not None:
             return
@@ -216,6 +223,7 @@ class App:
 
     def _on_status(self, kind, data) -> None:
         if kind == "notify":
+            self._notice_game = data.get("game")
             if not test_desktop("notify", f"{data['title']} | {data['text']}") and self.tray:
                 self.tray.notify(data["title"], data["text"], data["level"] == "warning")
         elif kind == "state" and self.tray:
@@ -247,7 +255,7 @@ class App:
         if self._use_tray():
             from . import tray
             tray.dpi_aware()
-            self.tray = tray.Tray("lolrec - starting", self._menu, self.open_viewer, self._end_session)
+            self.tray = tray.Tray("lolrec - starting", self._menu, self.open_viewer, self._end_session, self._notice_clicked)
         status.subscribe(self._on_status)
         threading.Thread(target=self._serve, daemon=True, name="viewer").start()
         self.recorder = threading.Thread(target=self._record, daemon=True, name="recorder")
