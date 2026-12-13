@@ -249,7 +249,7 @@ you care). The raw event log is kept for every game.
   look inside the game. Games that never start are discarded.
 - If markers are consistently early/late in the video, nudge `sync_adjust_seconds` in `config.json`.
 - While a game is being recorded, its video is in `games/.recording` (picture and sound separately, so one failing never loses the
-  other); when the game is over they are joined into `<date>_<champion>.mp4` without re-encoding, which takes a few seconds. If lolrec or
+  other); when the game is over they are joined into `<date>_<champion>.mp4` without re-encoding, which takes a few seconds (it is a copy of the file: about 5 s per GB on a hard disk, much less on an SSD). If lolrec or
   the PC dies mid-game, the next start moves the unfinished recording to `games/unfinished` (`video.mkv` plays in VLC; the sound is separate, in `audio.mka`). If
   the two cannot be joined, the raw files are kept in `games/unfinished` too. If the picture stops during a game, lolrec starts it
   again; the video stands still for that moment.

@@ -33,7 +33,8 @@ every point is answered (fixed, or explained why not).
   ctypes/COM, no package; the target is the owner of the filmed window) -> a second
   ffmpeg -> `audio.mka`, padded with silence by the clock (Windows sends nothing while it is silent). No fallback to the speakers: if it
   fails, `Capture.audio_problem` says why, the game is saved without sound and the viewer shows a warning. On stop both are joined into
-  `video.mp4` with `-c copy` (audio shifted by `audio_t0 - rec_start`).
+  `video.mp4` with `-c copy` (audio shifted by `audio_t0 - rec_start`), in one pass: room for the index is kept at the front (`-moov_size`; `+faststart`, the fallback, writes the
+  file twice = double the wait on a hard disk). Joining is a copy, ~5 s per GB on the owner's hard disk (X: is an SMR HDD).
   **Picture size** = the game window's own size (the owner's choice, Dec 2026: whoever plays at a lower resolution
   needs those resources), never enlarged; `video_height` (0 by default) only scales a taller window down; never wider
   than `MAX_WIDTH` 4096 (H.264 hardware limit). The `video_bitrate_mbps` ceiling is for 1080p and grows with the pixel count.

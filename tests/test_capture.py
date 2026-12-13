@@ -183,6 +183,25 @@ def has_sound(video) -> bool:
     return "Audio:" in subprocess.run([ff, "-hide_banner", "-i", str(video)], capture_output=True, text=True).stderr
 
 
+def boxes(video) -> list:
+    """The top-level parts of an MP4 file, in order (the index, 'moov', must come before the pictures, 'mdat'). The
+    room kept for the index shows as a big 'free' part after it (+faststart, the slower way, leaves 8 bytes)."""
+    out, pos = [], 0
+    with open(video, "rb") as f:
+        while True:
+            f.seek(pos)
+            h = f.read(16)
+            if len(h) < 8:
+                return out
+            size, kind = struct.unpack(">I4s", h[:8])
+            if size == 1:
+                size = struct.unpack(">Q", h[8:16])[0]
+            out.append(kind.decode("latin-1") + ("" if kind != b"free" else f" {size}"))
+            if size < 8:
+                return out
+            pos += size
+
+
 # ---- a normal recording, with a flash at a known time
 if "video" in PARTS:
     w = Window(0)
@@ -228,6 +247,9 @@ if "video" in PARTS:
             pts = last
     ok(pts is not None and abs(pts - exp) < 0.25, f"the flash is in the video at {pts} s; the clock says {exp:.2f} s")
     ok(not (PROJ / "rec1" / "video.mkv").exists() and not (PROJ / "rec1" / "audio.mka").exists(), "temporary files are cleaned up")
+    b = boxes(out)
+    ok(b[:2] == ["ftyp", "moov"] and b[-1] == "mdat" and any(x.startswith("free ") and int(x[5:]) > 1000 for x in b),
+       f"the index is at the front (players can start at once), written in one pass: {b}")
     rate = new_pictures(out, going)
     gaps = sorted(b - a for a, b in zip(w.drawn, w.drawn[1:]))
     window = f"the window itself: {len(gaps) / sum(gaps):.0f} a second, longest gap {gaps[-1] * 1000:.0f} ms"
@@ -333,10 +355,16 @@ if "edges" in PARTS:
     capture.window_pid = lambda h: 999999
     cap5 = w.record("rec5")
     w.pump(0.8)
+    room = capture.MOOV_PER_PACKET, capture.MOOV_BASE
+    capture.MOOV_PER_PACKET, capture.MOOV_BASE = 0, 64      # (and too little room kept for the index: the old way is used)
     out5 = cap5.stop()
+    capture.MOOV_PER_PACKET, capture.MOOV_BASE = room
     capture.window_pid = real_pid
     ok(out5 is not None and cap5.audio_problem and "not running" in cap5.audio_problem and not has_sound(out5),
        f"no game process -> a video without sound and the reason: {cap5.audio_problem}")
+    b = boxes(out5) if out5 else []
+    ok(probe(out5).get("duration", 0) > 0.5 and b == ["ftyp", "moov", "free 8", "mdat"],
+       f"too little room for the index -> joined the slower way, still a good video with the index at the front: {b}")
 
     # the window closes in the middle of the recording (the game was closed): what was recorded is kept
     cap2 = w.record("rec2")

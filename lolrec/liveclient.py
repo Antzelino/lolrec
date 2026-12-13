@@ -25,8 +25,9 @@ class LiveClient:
     def events(self) -> list:
         return self._get("/liveclientdata/eventdata").get("Events", [])
 
-    def all_game_data(self) -> dict:
-        return self._get("/liveclientdata/allgamedata", timeout=4.0)
+    def all_game_data(self, connect: float = 4.0) -> dict:
+        """connect: how long to wait for the game to take the call (Windows takes 2 s to say that nothing is there)."""
+        return self._get("/liveclientdata/allgamedata", timeout=(connect, 4.0))
 
     def reachable(self) -> bool:
         try:

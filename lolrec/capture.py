@@ -44,6 +44,9 @@ ENCODERS = ["h264_nvenc", "h264_nvenc_basic", "h264_amf", "h264_qsv", "libx264"]
 # With "B-frames" ffmpeg reports its progress this many pictures behind (it counts in decoding order), which would put
 # video second 0 that much too late.
 REORDER_FRAMES = {"h264_nvenc": 2, "libx264": 2}
+# room kept at the front of a finished video for its index (see Capture._mux)
+MOOV_PER_PACKET = 40
+MOOV_BASE = 1_000_000
 
 
 class CaptureError(Exception):
@@ -477,16 +480,26 @@ class Capture:
         if with_audio:
             d = self._audio_t0 - self._rec_start      # when the sound began, in video time (negative = before the video)
             cmd += (["-itsoffset", f"{d:.3f}"] if d >= 0 else ["-ss", f"{-d:.3f}"]) + ["-i", str(self.audio_file)]
-        cmd += ["-map", "0:v", *(["-map", "1:a"] if with_audio else []), "-c", "copy",
-                "-movflags", "+faststart", str(self.final_file)]
-        # stdin: never lolrec's own. Under the launcher that is a pipe lolrec is reading from, and an ffmpeg that has it
-        # freezes for good. The time limit is far above what even a very long game needs.
-        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-                           creationflags=_NOWIN, timeout=900)
-        if r.stderr and r.stderr.strip():
-            log(f"ffmpeg (joining, exit code {r.returncode}):\n" + r.stderr.strip()[-3000:])
-        if r.returncode != 0 or not self.final_file.exists():
-            raise CaptureError((r.stderr or "ffmpeg failed").strip().splitlines()[-1])
+        cmd += ["-map", "0:v", *(["-map", "1:a"] if with_audio else []), "-c", "copy"]
+        # The index (moov) goes at the front of the file, where players want it. "+faststart" puts it there by writing the
+        # whole file a second time (half of the saving time on a hard disk); instead room for it is kept free at the
+        # front and filled in at the end. Measured: ~13 bytes per picture/sound packet (1.7 MB for a 22-minute game); kept:
+        # MOOV_PER_PACKET, plus MOOV_BASE. Too little room makes ffmpeg fail, and then the old way is used.
+        started = parts[0][1] if parts[0][1] is not None else self._rec_start
+        seconds = time.monotonic() - started if started is not None else 6 * 3600
+        packets = seconds * (int(self.cfg.get("video_fps") or 30) + 100)
+        for how in (["-moov_size", str(int(packets * MOOV_PER_PACKET) + MOOV_BASE)], ["-movflags", "+faststart"]):
+            # stdin: never lolrec's own. Under the launcher that is a pipe lolrec is reading from, and an ffmpeg that has
+            # it freezes for good. The time limit is far above what even a very long game needs.
+            r = subprocess.run([*cmd, *how, str(self.final_file)], stdin=subprocess.DEVNULL, capture_output=True,
+                               text=True, errors="replace", creationflags=_NOWIN, timeout=900)
+            if r.stderr and r.stderr.strip():
+                log(f"ffmpeg (joining, exit code {r.returncode}):\n" + r.stderr.strip()[-3000:])
+            if r.returncode == 0 and self.final_file.exists():
+                return
+            if how[0] == "-moov_size":
+                log("Saving: joining with the index at the front failed; trying the slower way.")
+        raise CaptureError((r.stderr or "ffmpeg failed").strip().splitlines()[-1])
 
     # ---- video
 

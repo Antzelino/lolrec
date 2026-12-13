@@ -59,10 +59,10 @@ class Session:
 
     # ------------------------------------------------------------ game data
 
-    def _snapshot(self) -> bool:
+    def _snapshot(self, connect: float = 4.0) -> bool:
         """Read roster + scores from allgamedata. Keeps the previous snapshot if the call fails."""
         try:
-            d = self.lc.all_game_data()
+            d = self.lc.all_game_data(connect=connect)
         except Exception as e:
             log(f"Could not read the players and scores: {short_error(e)}")
             return False
@@ -248,7 +248,9 @@ class Session:
     def _finish(self, started) -> None:
         cfg = self.cfg
         status.set_state("saving", self._my_champion(), game_mode_name(self.game.get("gameMode")))
-        self._snapshot()  # best effort; fails quietly if the game already closed
+        # best effort: usually the game is closed by now (the scoreboard was taken at GameEnd), so do not wait the 2 s
+        # Windows takes to say so; a game that is still up takes the call at once
+        self._snapshot(connect=0.3)
         video = None
         cap = self.capture
         log(f"Finishing the game: game time {self.game_time:.0f} s, {len(self.events)} events, result {self.result}, "

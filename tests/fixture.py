@@ -99,7 +99,7 @@ def build() -> None:
         def events(self):
             return api_answer("eventdata", clock.now - start)["Events"]
 
-        def all_game_data(self):
+        def all_game_data(self, **_):
             return api_answer("allgamedata", clock.now - start)
 
     class Recording:
