@@ -74,6 +74,9 @@ DEFAULTS = {
     # Where champion icons come from (Riot's public Data Dragon). They are downloaded once and cached
     # in the "cache" folder in lolrec's data folder; the viewer shows initials if they cannot be fetched.
     "ddragon_url": "https://ddragon.leagueoflegends.com",
+    # Turret, minion and monster pictures (the game's own, which Data Dragon does not have) come from Community Dragon,
+    # a fan-run copy of the game's files; cached the same way, a small drawn symbol is shown if they cannot be fetched.
+    "cdragon_url": "https://raw.communitydragon.org/latest",
     # Default clip padding around a marker (seconds before / after).
     "clip_before_seconds": 4,
     "clip_after_seconds": 4,

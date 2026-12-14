@@ -119,6 +119,7 @@ def test_config(proj: Path, port: int) -> dict:
         "live_client_url": "http://127.0.0.1:29993",
         "post_game_max_seconds": 2, "poll_interval": 0.5, "loading_timeout_seconds": 30,
         "viewer": {"port": port, "open_browser": False}, "ddragon_url": f"http://127.0.0.1:{DDRAGON_PORT}",
+        "cdragon_url": f"http://127.0.0.1:{DDRAGON_PORT}/cdragon",
         "start_with_windows": False}
 
 

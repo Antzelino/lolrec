@@ -11,14 +11,14 @@ Already-recorded games are re-analyzed on start when ANALYSIS_VERSION (below) go
 """
 from __future__ import annotations
 
-from .names import describe, prose
+from .names import describe, picture, prose
 from .util import norm
 
 ANALYZERS = []
 
 # Bump when analyzers change what they produce; games recorded with an older version are re-analyzed
 # automatically (see storage.upgrade_games).
-ANALYSIS_VERSION = 4
+ANALYSIS_VERSION = 7
 
 TIER_NAMES = {2: "Double Kill", 3: "Triple Kill", 4: "Quadra Kill", 5: "Penta Kill"}
 
@@ -58,6 +58,19 @@ def _who(game, i, raw):
     if i is not None:
         return _players(game)[i]["champion"], "champion"
     return describe(raw)
+
+
+def _colour(game, victim):
+    """'blue' or 'red' for a turret or minion that killed this player, from the viewer's side as the game colours it:
+    blue = your team's, red = the enemy's. They only kill champions of the other team, so their team is the opposite
+    of the victim's. Without a known player (a replay), blue = the blue side (ORDER), as when spectating."""
+    players = _players(game)
+    vt = players[victim].get("team") if victim is not None else None
+    if not vt:
+        return None
+    me = (game.get("me") or {}).get("index")
+    mine = players[me].get("team") if me is not None and me < len(players) else None
+    return "red" if vt == (mine or "ORDER") else "blue"
 
 
 def champion_kills(game) -> list:
@@ -100,11 +113,11 @@ def kills(game, cfg):
             typ, label = "assist", f"Assist: {killer_p} killed {victim_p}"
         else:
             typ, label = "kill_other", f"{killer_p[:1].upper() + killer_p[1:]} killed {victim_p}"
-        out.append({
-            "id": f"kill-{k['id']}", "t": k["t"], "type": typ, "label": label,
-            "data": {"killer": killer, "killerKind": kk, "victim": victim, "victimKind": vk,
-                     "assisters": assist_names},
-        })
+        data = {"killer": killer, "killerKind": kk, "victim": victim, "victimKind": vk, "assisters": assist_names}
+        pic = picture(k["killerRaw"], kk, _colour(game, k["victim"])) if kk != "champion" else None
+        if pic:
+            data["killerPicture"] = pic
+        out.append({"id": f"kill-{k['id']}", "t": k["t"], "type": typ, "label": label, "data": data})
     return out
 
 

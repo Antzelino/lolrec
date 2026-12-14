@@ -1,4 +1,5 @@
-"""Human-readable names for things that can kill you that are not players (monsters, turrets, minions)."""
+"""Human-readable names, and the game's own pictures, for things that can kill you that are not players (monsters,
+turrets, minions)."""
 from __future__ import annotations
 
 import re
@@ -43,8 +44,72 @@ def game_mode_name(code) -> str | None:
 _SUFFIX = re.compile(r"(\.\d+)+$")
 _PREFIX = re.compile(r"^(sru|srx|ha|ap|cherry)_", re.IGNORECASE)
 
+MINION_NAMES = {"siege": "Cannon minion", "super": "Super minion", "ranged": "Caster minion", "melee": "Melee minion"}
+
+# The game's own pictures (its square portraits), by lolrec's name for them -> their place in the game's files, as
+# Community Dragon (a fan-run copy of those files) serves them; icons.game_picture downloads and caches them.
+# Turrets and minions come in blue (your team's) and red (the enemy's): the game keeps both colours for each one and
+# shows them as seen by you. Monsters have one picture.
+_C = "game/assets/characters/"
+GAME_PICTURES = {
+    "turret-blue": _C + "turret/hud/turret_blue_square.png",
+    "turret-red": _C + "turret/hud/turret_red_square.png",
+    "turret-purple": _C + "ha_ap_chaosturretshrine/hud/turret_purple_square.png",
+    **{f"minion-{typ}-{c}": f"{_C}sru_orderminion{typ}/hud/{c}{file}_square.png"
+       for typ, file in (("melee", "melee"), ("ranged", "range"), ("siege", "mechcannon"), ("super", "mechmelee"))
+       for c in ("blue", "red")},
+    **{f"monster-{k[4:]}": _C + v for k, v in {    # sru_baron -> monster-baron
+        "sru_blue": "sru_blue/hud/bluesentinel_square.png", "sru_red": "sru_red/hud/brambleback_square.png",
+        "sru_gromp": "sru_gromp/hud/gromp_square.png",
+        "sru_murkwolf": "sru_murkwolf/hud/greatermurkwolf_square.png", "sru_murkwolfmini": "sru_murkwolfmini/hud/murkwolf_square.png",
+        "sru_razorbeak": "sru_razorbeak/hud/razorbeak_square.png", "sru_razorbeakmini": "sru_razorbeakmini/hud/razorbeakmini_square.png",
+        "sru_krug": "sru_krug/hud/ancientkrug_square.png", "sru_krugmini": "sru_krugmini/hud/krug_square.png",
+        "sru_krugminimini": "sru_krugmini/hud/krug_square.png",
+        "sru_crab": "sru_crab/hud/crab_square_0.png", "sru_baron": "sru_baron/hud/baron_square.png",
+        "sru_riftherald": "sru_riftherald/hud/sruriftherald_square.png", "sru_horde": "sru_horde/hud/sru_voidgrub_square.png",
+        "sru_atakhan": "sru_atakhan/hud/atakhan_v_square_128.png",    # the game's name does not say which of its two forms
+        "sru_dragon_fire": "sru_dragon_fire/hud/dragon_square_fire.png", "sru_dragon_water": "sru_dragon_water/hud/dragon_square_water.png",
+        "sru_dragon_earth": "sru_dragon_earth/hud/dragon_square_earth.png", "sru_dragon_air": "sru_dragon_air/hud/dragon_air_square.png",
+        "sru_dragon_hextech": "sru_dragon_hextech/hud/icons2d/dragon_square_hextech.png",
+        "sru_dragon_chemtech": "sru_dragon_chemtech/hud/icons2d/dragon_square_chemtech.png",
+        "sru_dragon_elder": "sru_dragon_elder/hud/dragon_square_elder.png", "sru_dragon": "sru_dragon/hud/dragon_square.png",
+    }.items()},
+}
+
+
+def picture(raw: str, kind: str, colour):
+    """Which of GAME_PICTURES shows this killer, or None (a drawn symbol is shown). colour: 'blue' if it is on your team,
+    'red' if on the enemy's, None if unknown (red: what kills you or your teammates is the enemy's).
+    The red side's last turret on the ARAM maps (Turret_TChaos_L1_P0...) has its own purple picture, which the game
+    shows to both teams (seen in its kill banners, Dec 2026). A minion whose name does not say its type gets the melee
+    minion's picture (the game's names for minions, e.g. Minion_T200L1S04N0004, may not)."""
+    key = _base(raw).lower()
+    colour = colour if colour in ("blue", "red") else "red"
+    if kind == "turret":
+        return "turret-purple" if re.search(r"tchaos_l\d+_p0(_|$)", (raw or "").lower()) else f"turret-{colour}"
+    if kind == "minion":
+        return f"minion-{_minion_type(key) or 'melee'}-{colour}"
+    if kind == "monster":
+        name = "monster-" + key.removeprefix("sru_")
+        if key.startswith("sru_dragon") and name not in GAME_PICTURES:
+            name = "monster-dragon"
+        return name if name in GAME_PICTURES else None
+    return None
+
+
 # kinds that read better with an article in a sentence ("Killed by a turret")
 ARTICLE_KINDS = {"turret": "a", "minion": "a", "inhibitor": "an"}
+
+
+def _base(raw: str) -> str:
+    return _SUFFIX.sub("", (raw or "").strip()).rstrip("0123456789")  # the game sometimes appends a number: SRU_Baron12
+
+
+def _minion_type(key: str):
+    for word, typ in (("siege", "siege"), ("super", "super"), ("ranged", "ranged"), ("caster", "ranged"), ("melee", "melee")):
+        if word in key:
+            return typ
+    return None
 
 
 def describe(raw: str):
@@ -52,7 +117,7 @@ def describe(raw: str):
     raw = (raw or "").strip()
     if not raw:
         return "Something", "other"
-    base = _SUFFIX.sub("", raw).rstrip("0123456789")  # the game sometimes appends a number: SRU_Baron12
+    base = _base(raw)
     key = base.lower()
     if key in MONSTERS:
         return MONSTERS[key], "monster"
@@ -63,15 +128,7 @@ def describe(raw: str):
     if key.startswith("barracks") or "inhib" in key:
         return "Inhibitor", "inhibitor"
     if "minion" in key:
-        if "siege" in key:
-            return "Cannon minion", "minion"
-        if "super" in key:
-            return "Super minion", "minion"
-        if "ranged" in key or "caster" in key:
-            return "Caster minion", "minion"
-        if "melee" in key:
-            return "Melee minion", "minion"
-        return "Minion", "minion"
+        return MINION_NAMES.get(_minion_type(key), "Minion"), "minion"
     # unknown: make the raw id at least readable, e.g. "SRU_Plant_Foo" -> "Plant Foo"
     words = re.sub(r"([a-z])([A-Z])", r"\1 \2", _PREFIX.sub("", base)).replace("_", " ").split()
     pretty = " ".join(w[:1].upper() + w[1:] for w in words) or "Something"

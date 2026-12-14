@@ -114,8 +114,11 @@ Every game mode is recorded; there is no mode filter.
 The bottom-left shows how much space the library uses and, if you set a limit, how much of it is used.
 
 Champion icons come from Riot's public Data Dragon and are downloaded once into the `cache` folder in lolrec's data folder (by the viewer, not your
-browser). Offline, or for an unknown champion, a tile with the champion's first letters is shown instead. Monsters and turrets
-get a small symbol, and their names are readable (`SRU_Red.8.1` shows as *Red Brambleback*, `sru_dragon_fire` as *Infernal Drake*).
+browser). Offline, or for an unknown champion, a tile with the champion's first letters is shown instead. Turrets, minions and
+monsters show the game's own pictures: turrets and minions blue for your team's and red for the enemy's, as in the game
+(on the ARAM maps the red side's last turret is purple, as the game shows it). Data Dragon has no such pictures, so these
+come from Community Dragon (a fan-run copy of the game's files), downloaded and kept the same way, with a small drawn symbol
+when offline. Their names are readable (`SRU_Red.8.1` shows as *Red Brambleback*, `sru_dragon_fire` as *Infernal Drake*).
 
 **Timeline**
 - Click or drag anywhere on it (including the edges) to scrub. Dragging past either end goes to the start or end.

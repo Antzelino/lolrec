@@ -1,8 +1,10 @@
-"""Champion square icons from Riot's public Data Dragon, downloaded once and cached on disk.
+"""Champion square icons from Riot's public Data Dragon, and the game's pictures of turrets, minions and monsters from
+Community Dragon (Data Dragon has only champions, items and spells; Community Dragon is a fan-run copy of the game's
+files; the list is names.GAME_PICTURES), downloaded once and cached on disk.
 
-The browser never talks to Riot: it asks this program for /api/icon/champion/<name>, and this program serves the
-cached file, downloading it the first time. If the download is impossible (offline, blocked), the viewer simply shows
-the champion's initials instead.
+The browser never talks to Riot: it asks this program for /api/icon/champion/<name> or /api/icon/game/<picture>, and
+this program serves the cached file, downloading it the first time. If the download is impossible (offline, blocked),
+the viewer simply shows the champion's initials, or a drawn symbol, instead.
 """
 from __future__ import annotations
 
@@ -14,6 +16,8 @@ import time
 import requests
 
 from .config import DATA
+from .names import GAME_PICTURES
+from .util import log, short_error
 
 CACHE = DATA / "cache"
 _LOCK = threading.Lock()
@@ -88,4 +92,32 @@ def champion_icon(name: str, base: str):
             return out
         except Exception:
             _failed[key] = time.time()
+            return None
+
+
+def game_picture(name: str, base: str):
+    """Path to the cached game picture (a key of names.GAME_PICTURES, e.g. 'turret-red'), or None (unknown, or it could
+    not be downloaded)."""
+    if name not in GAME_PICTURES:
+        return None
+    out = CACHE / "game" / f"{name}.png"
+    key = "game:" + name
+    with _LOCK:
+        if out.is_file():
+            return out
+        if time.time() - _failed.get(key, 0) < FAIL_RETRY_SECONDS:
+            return None
+        try:
+            png = _get(f"{base.rstrip('/')}/{GAME_PICTURES[name]}").content
+            if png[:4] != b"\x89PNG":
+                raise ValueError("not a PNG picture")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            tmp = out.with_suffix(".tmp")
+            tmp.write_bytes(png)
+            tmp.replace(out)
+            return out
+        except Exception as e:
+            _failed[key] = time.time()
+            log(f"Could not download the game's picture {name} (a drawn symbol is shown; trying again in "
+                f"{FAIL_RETRY_SECONDS // 60} min): {short_error(e)}")
             return None

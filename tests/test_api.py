@@ -26,6 +26,24 @@ mk = requests.get(f"{B}/api/games/{g[0]['id']}").json()["markers"]
 deaths = [m["label"] for m in mk if m["type"] == "death"]
 labels = [m["label"] for m in mk]
 ok("Red Brambleback killed you" in deaths and any(l.startswith("A turret killed") for l in labels) and not any("SRU" in l or "Turret_" in l for l in labels), f"monster/turret killers are readable: {deaths} / {[l for l in labels if "urret" in l]}")
+tur = [m["data"] for m in mk if m["data"].get("killerKind") == "turret"]
+ok(tur and all(d.get("killerPicture") == "turret-red" for d in tur), f"a turret that killed my teammate is the enemy's (red picture): {tur}")
+ok([m["data"].get("killerPicture") for m in mk if m["data"].get("killer") == "Red Brambleback"] == ["monster-red"], "a monster gets its own picture")
+sys.path.insert(0, str(PROJ)); from lolrec import analyzers as _an, names as _names   # the copy in PROJ
+_g = lambda me, t="Turret_T1_C_07_A": {"me": {"index": me}, "players": [{"champion": "A", "team": "ORDER", "aliases": ["a"]}, {"champion": "B", "team": "CHAOS", "aliases": ["b"]}],
+                 "events": [{"EventName": "ChampionKill", "EventID": 1, "EventTime": 5, "KillerName": t, "VictimName": "b", "Assisters": []}]}
+_c = lambda *a: [m["data"].get("killerPicture") for m in _an.kills(_g(*a), {})]
+ok(_c(0) == ["turret-blue"] and _c(1) == ["turret-red"] and _c(None) == ["turret-blue"], "turret colour: my team's = blue, the enemy's = red, no player known = blue side")
+ok(_c(0, "Turret_TChaos_L1_P0_682182053_0_1073741834") == _c(1, "Turret_TChaos_L1_P0_682182053_0_1073741834") == ["turret-purple"] and _c(0, "Turret_TOrder_L1_P0_1_0_1") == ["turret-blue"],
+   "the red side's last ARAM turret is purple for both teams (as in the game); the blue side's is not")
+ok(_c(0, "Minion_T100L1S04N0004") == ["minion-melee-blue"] and _c(1, "SRU_ChaosMinionSiege12") == ["minion-siege-red"] and _c(1, "HA_OrderMinionRanged.1") == ["minion-ranged-red"]
+   and _c(0, "SRU_OrderMinionSuper") == ["minion-super-blue"], "minions: their type's picture (melee if the name does not say), blue = my team's, red = the enemy's")
+ok(_c(0, "SRU_Baron12.1.1") == ["monster-baron"] and _c(1, "SRU_Dragon_Elder6.5.1") == ["monster-dragon_elder"] and _c(1, "SRU_Dragon_New3.1.1") == ["monster-dragon"]
+   and _c(1, "SRU_Plant_Satchel1.1.1") == [None] and _c(1, "Something_Odd") == [None], "monsters: their own picture, an unknown drake the plain dragon, others none (a drawn symbol)")
+ok(all(v in _names.GAME_PICTURES for v in _c(0, "Minion_T100L1S04N0004") + _c(1, "SRU_Gromp13.1.1") + _c(1, "SRU_KrugMiniMini8.1.1")), "every picture chosen is one lolrec knows")
+bad = [k for k in _names.GAME_PICTURES if not (lambda r: r.status_code == 200 and r.content[:4] == b"\x89PNG")(requests.get(f"{B}/api/icon/game/{k}"))]
+ok(not bad, f"all {len(_names.GAME_PICTURES)} game pictures are served (from the local Community Dragon mock): {bad}")
+ok(requests.get(B + "/api/icon/game/turret-green").status_code == 404 and requests.get(B + "/api/icon/game/..%2F..%2Fconfig").status_code == 404, "unknown picture -> 404")
 r = requests.get(B + "/api/icon/champion/Ahri"); ok(r.status_code == 200 and r.headers["Content-Type"] == "image/png" and r.content[:4] == b"\x89PNG", "champion icon is served as PNG (from the local Data Dragon mock)")
 ok(requests.get(B + "/api/icon/champion/Kai'Sa").status_code == 200, "display name with an apostrophe resolves (Kai'Sa -> KaiSa)")
 ok(requests.get(B + "/api/icon/champion/Brand").status_code == 404, "unknown champion -> 404 (the page shows initials)")

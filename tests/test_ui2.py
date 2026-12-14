@@ -20,7 +20,7 @@ with sync_playwright() as p:
     pg = watch(b.new_page(viewport={"width": 1500, "height": 1000}))
     pg.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" and "Failed to load resource" not in m.text else None)
     def on_resp(r):
-        if r.status >= 400 and not (r.url.endswith("/api/icon/champion/Brand") or (r.url.endswith("/api/settings") and r.status == 400)):
+        if r.status >= 400 and not (r.url.endswith("/api/icon/champion/Brand") or r.url.endswith("/api/icon/game/nothing") or (r.url.endswith("/api/settings") and r.status == 400)):
             errors.append(f"HTTP {r.status} {r.url}")
     pg.on("response", on_resp)
     pg.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
@@ -60,10 +60,22 @@ with sync_playwright() as p:
     ok(all(r.startswith("i>i") for r in rows), f"every event row shows killer > victim(s): {rows}")
     ok(any(r == "i>iiiii" for r in rows) and rows.count("i>i") >= 6, "multikill row: killer > five victims; single events: killer > victim")
     ok(pg.evaluate("document.querySelector('#mlist2 .mrow .icons img.ic, #mlist2 .mrow .icons .ic').getAttribute('title')") == "Kai'Sa", "on my own kill the left icon is my champion")
-    pg.click("#tgOthers"); ok("A turret killed" in pg.inner_text("#mlist2"), "others' events: 'A turret killed ...'"); pg.click("#tgOthers")
+    pg.click("#tgOthers"); ok("A turret killed" in pg.inner_text("#mlist2"), "others' events: 'A turret killed ...'")
+    tur = pg.locator("#mlist2 .mrow img.ic[title='Turret']")
+    until(pg, "[...document.querySelectorAll(\"#mlist2 .mrow img.ic[title='Turret']\")].some(i => i.complete && i.naturalWidth > 0)")
+    ok(tur.count() >= 1 and tur.first.get_attribute("src").endswith("/api/icon/game/turret-red") and tur.first.evaluate("i => i.complete && i.naturalWidth > 0"),
+       "a turret that killed my teammate shows the game's red turret picture")
+    pg.evaluate("""() => { const d = document.createElement('div'); d.id = 'offlineTurret';
+      d.innerHTML = '<img class="ic s22" title="Gromp" data-k="monster" src="/api/icon/game/nothing">'; document.body.append(d); }""")
+    ok(until(pg, "document.querySelector('#offlineTurret .ic.gl svg') && !document.querySelector('#offlineTurret img')"),
+       "a game picture that cannot be had (offline) turns into the drawn symbol")
+    pg.evaluate("document.getElementById('offlineTurret').remove()")
+    tur.first.evaluate("i => i.closest('.mrow').scrollIntoView({block: 'center'})"); settle(pg)
+    pg.locator("#mlist2").screenshot(path=str(SHOTS / "ui2_turret.png")); pg.click("#tgOthers")
     ok("SRU_" not in pg.content() and "sru_" not in pg.content().lower().replace("sru_ui", ""), "no raw monster IDs anywhere")
     ok(pg.locator("#mlist2 .mrow .ic").count() >= 8, f"event rows have icons ({pg.locator('#mlist2 .mrow .ic').count()})")
-    ok(pg.locator("#mlist2 .ic.gl").count() >= 1, "the monster killer gets a glyph tile")
+    ok(until(pg, "[...document.querySelectorAll(\"#mlist2 img.ic[title='Red Brambleback']\")].some(i => i.complete && i.naturalWidth > 0 && i.src.endsWith('/api/icon/game/monster-red'))"),
+       "the monster killer gets the game's picture of it")
     ok(pg.locator("#mlist2 .ic.fb").count() >= 1, "a champion without art (mock has no Brand) falls back to initials: " + pg.inner_text("#mlist2 .ic.fb >> nth=0"))
     ok(pg.evaluate("document.querySelector('#mlist2 .mrow .ic').getBoundingClientRect().width") == 22, "event icons are 22px")
     pg.screenshot(path=str(SHOTS / "ui_events.png"), full_page=True)

@@ -79,7 +79,9 @@ every point is answered (fixed, or explained why not).
 - `lolrec/analyzers.py` - turns events into timeline markers (`kill`, `death`, `assist`, `multikill`, `*_other`). Adding a marker
   type = one `@analyzer` function; **bump `ANALYSIS_VERSION` whenever analyzer output changes** (games are re-analyzed on start).
   Multikills come from the game's own `Multikill` events (fake games in tests must send them), never from kill timing.
-- `lolrec/names.py` - readable names for monsters/turrets/minions (`SRU_Red.8.1` -> Red Brambleback).
+- `lolrec/names.py` - readable names for monsters/turrets/minions (`SRU_Red.8.1` -> Red Brambleback), and which of the game's
+  pictures shows them (`GAME_PICTURES`, `picture()`: turrets/minions blue = your team's, red = the enemy's, as the game
+  does; the red side's last ARAM turret `Turret_TChaos_L1_P0...` is purple for both teams, as in the game).
 - `lolrec/storage.py` - library listing/summaries, retention (one rule: keep everything / latest N games / at most N GB; oldest
   first; the newest game and clips are never deleted), delete, usage.
   Deleting **by hand** moves the video to the Recycle Bin (`winsys.recycle`) and keeps the record, marked `deleted`, so a
@@ -98,7 +100,9 @@ every point is answered (fixed, or explained why not).
   and after each saved game (never mid-game), once per level; the same marks as the Settings drive note.
 - `lolrec/clips.py`, `ffmpegutil.py` - frame-accurate clip export (ffmpeg bundled via imageio-ffmpeg). Balanced/Best are CRF with a
   bitrate ceiling taken from that stretch of the recording; "fit under N MB" is a limit, not a goal (two-pass only if needed).
-- `lolrec/icons.py` - champion icons from Riot Data Dragon, cached in `cache/` by the server (the browser never contacts Riot).
+- `lolrec/icons.py` - champion icons from Riot Data Dragon, and turret/minion/monster pictures from Community Dragon (fan-run
+  copy of the game's files; Data Dragon has none), cached in `cache/` by the server (the browser never contacts Riot).
+  Nothing of Riot's is kept in the repo. `py tests/check_cdragon.py` (by hand, needs the internet) checks the paths still exist.
 - `lolrec/config.py` - defaults + migration (`CONFIG_VERSION`). `config.json` (in the data folder) is the user's file: never commit or overwrite it.
   It holds only what differs from `DEFAULTS` (plus `library_dir`), so changed defaults reach everyone; an empty `clips_dir`
   means "inside the games folder".

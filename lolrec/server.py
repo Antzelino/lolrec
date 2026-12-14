@@ -191,6 +191,16 @@ def api_champion_icon(name):
     return resp
 
 
+@app.get("/api/icon/game/<name>")
+def api_game_picture(name):
+    path = icons.game_picture(name, cfg()["cdragon_url"])
+    if not path:
+        abort(404)
+    resp = send_file(path, mimetype="image/png")
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
+
+
 # ---------------------------------------------------------------- clean-up
 
 @app.get("/api/cleanup/plan")

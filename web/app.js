@@ -74,7 +74,8 @@ function savePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs
 
 /* ============================================================ icons
    Champions get their square art (served by our own server, which caches Riot's Data Dragon files). If an
-   image is unavailable the tile shows the champion's first letters instead. Monsters, turrets etc. get a small glyph. */
+   image is unavailable the tile shows the champion's first letters instead. Turrets, minions and monsters get the game's
+   own picture the same way (which one: names.picture; from Community Dragon), else (unknown, offline) a small glyph. */
 const GLYPHS = {
   turret:    '<path d="M7 20V10L5 7h14l-2 3v10M9 20v-4h6v4M10 7V4h4v3"/>',
   monster:   '<path d="M5 6c0 5 3 7 7 7s7-2 7-7M8 13l-2 6M16 13l2 6M9.5 9.5h.01M14.5 9.5h.01"/>',
@@ -84,8 +85,10 @@ const GLYPHS = {
 };
 const noArt = new Set();    // champions whose icon could not be loaded (do not ask again until the page is reloaded)
 const initials = n => String(n || "?").replace(/[^A-Za-z0-9]/g, "").slice(0, 2) || "?";
-function icon(name, kind, size = 22) {
+function icon(name, kind, size = 22, picture) {
   const t = esc(name || "");
+  if (picture && kind && kind !== "champion")
+    return `<img class="ic s${size}" alt="" title="${t}" draggable="false" data-k="${esc(kind)}" src="/api/icon/game/${enc(picture)}">`;
   if (!kind || kind === "champion") {
     if (!name) return `<span class="ic fb s${size}">?</span>`;
     if (noArt.has(name)) return `<span class="ic fb s${size}" title="${t}">${esc(initials(name))}</span>`;
@@ -93,10 +96,14 @@ function icon(name, kind, size = 22) {
   }
   return `<span class="ic gl s${size}" title="${t}"><svg viewBox="0 0 24 24">${GLYPHS[kind] || GLYPHS.other}</svg></span>`;
 }
-// a broken image (offline, unknown champion) turns into an initials tile
+// a broken image (offline, unknown champion) turns into an initials tile (a turret, minion or monster into its glyph)
 document.addEventListener("error", e => {
   const el = e.target;
   if (!(el instanceof HTMLImageElement) || !el.classList.contains("ic")) return;
+  if (el.dataset.k) {     // the game's picture of a turret/minion/monster: its glyph instead
+    el.outerHTML = `<span class="${el.className} gl" title="${esc(el.title)}"><svg viewBox="0 0 24 24">${GLYPHS[el.dataset.k] || GLYPHS.other}</svg></span>`;
+    return;
+  }
   noArt.add(el.dataset.n);
   const sp = document.createElement("span");
   sp.className = el.className + " fb"; sp.title = el.title; sp.textContent = initials(el.dataset.n);
@@ -107,8 +114,8 @@ const iconList = (names, size, kind = "champion") => (names || []).map(n => icon
 function markerIcons(m, size = 22) {
   const d = m.data || {};
   if (!d.killer && !d.victim && !(d.victims && d.victims.length)) return "";
-  const victims = d.victims ? d.victims.map(n => icon(n, "champion", size)) : [icon(d.victim, d.victimKind, size)];
-  return `<span class="icons">${icon(d.killer, d.killerKind || "champion", size)}<span class="arrow">&rsaquo;</span>${victims.join("")}</span>`;
+  const victims = d.victims ? d.victims.map(n => icon(n, "champion", size)) : [icon(d.victim, d.victimKind, size, d.victimPicture)];
+  return `<span class="icons">${icon(d.killer, d.killerKind || "champion", size, d.killerPicture)}<span class="arrow">&rsaquo;</span>${victims.join("")}</span>`;
 }
 
 /* ============================================================ state */
