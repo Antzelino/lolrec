@@ -62,7 +62,7 @@ function fmtBytes(n) {
   if (n >= 1e12) return (n / 1e12).toFixed(1) + " TB";
   if (n >= 1e9) return (n / 1e9).toFixed(1) + " GB";
   if (n >= 1e6) return Math.round(n / 1e6) + " MB";
-  return Math.max(1, Math.round(n / 1e3)) + " KB";
+  return (n ? Math.max(1, Math.round(n / 1e3)) : 0) + " KB";
 }
 
 /* ============================================================ preferences (this browser only) */
@@ -176,7 +176,7 @@ async function loadGames() {
     const cls = g.result === "Win" ? "win" : g.result === "Lose" ? "lose" : "";
     const status = g.status === "recording" ? "Recording..." : g.status === "interrupted" ? "Interrupted" : (g.result || "?");
     const badge = g.bestTier >= 2 ? `<span class="badge">${esc(g.bestLabel)}${g.pentas > 1 ? " x" + g.pentas : ""}</span>` : "";
-    const second = [g.mode, (g.startedAt || "").replace("T", " ").slice(0, 16), g.duration ? fmtClock(g.duration) : "", fmtBytes(g.sizeBytes), g.hasVideo ? "" : "no video"]
+    const second = [g.mode, (g.startedAt || "").replace("T", " ").slice(0, 16), g.duration ? fmtClock(g.duration) : "", g.hasVideo ? fmtBytes(g.sizeBytes) : "no video"]
       .filter(Boolean).map(esc).join(" &middot; ");
     return `<div class="item game${g.id === (S.cur && S.cur.id) ? " sel" : ""}" data-id="${esc(g.id)}">
       ${icon(g.champion || "", "champion", 44)}
@@ -270,17 +270,27 @@ async function deleteGame(id) {
 
 function clearGame() {
   S.cur = null; S.shown = []; S.clip = null;
-  $("#title").textContent = "No games yet"; $("#meta").textContent = "Play a game while lolrec is running; it shows up here when it ends.";
+  $("#title").textContent = "No games yet"; $("#meta").textContent = "Play a game while lolrec is running; it shows up here when it ends."; $("#meta").title = "";
   $("#gameActions").hidden = true; $("#clipPanel").hidden = true; $("#titleIcon").innerHTML = "";
   $("#lanes").innerHTML = ""; $("#ruler").innerHTML = ""; $("#mlist2").innerHTML = ""; $("#chips").innerHTML = ""; $("#mcount").textContent = "";
   $("#ovlayer").innerHTML = ""; $("#clock").textContent = "";
+  syncControls();
+}
+
+// without a game there is nothing to filter or zoom, and without a video nothing to play: those controls are greyed out
+function syncControls() {
+  const game = !!S.cur, playable = game && !!video.getAttribute("src") && !video.error;
+  $("#main").classList.toggle("nogame", !game);
+  for (const id of ["#btnPlay", "#btnMute", "#vol"]) $(id).disabled = !playable;
+  for (const id of ["#zin", "#zout", "#zfit"]) $(id).disabled = !game;
 }
 
 /* ============================================================ opening a game */
 function renderHeader() {
   const g = S.games.find(x => x.id === S.cur.id) || {};
   $("#title").textContent = `${g.champion || "Game"}${g.result ? " - " + g.result : ""}`;
-  $("#meta").textContent = [g.mode, (S.cur.startedAt || "").replace("T", " "), g.duration ? fmtClock(g.duration) : "", g.kda, fmtBytes(g.sizeBytes)].filter(Boolean).join("  |  ");
+  const about = [g.mode, (S.cur.startedAt || "").replace("T", " ").slice(0, 16), g.duration ? fmtClock(g.duration) : "", g.kda, g.hasVideo ? fmtBytes(g.sizeBytes) : "no video"].filter(Boolean).join(" · ");
+  $("#meta").textContent = about; $("#meta").title = about;   // (the title: a narrow window cuts the line off)
   $("#gameActions").hidden = false;
   $("#titleIcon").innerHTML = g.champion ? icon(g.champion, "champion", 44) : "";
 }
@@ -306,7 +316,7 @@ async function openGame(id, seekG) {
     nv.textContent = g.status === "recording" ? "This game is still being recorded." : "No video for this game (events only).";
     fitView();
   }
-  renderAll();
+  syncControls(); renderAll();
   if (!g.video && S.pendingSeek != null) { ensureVisible(S.pendingSeek); S.pendingSeek = null; }
 }
 
@@ -325,6 +335,7 @@ video.addEventListener("error", () => {
   report(`video did not play: ${video.getAttribute("src")} (error ${err.code}: ${err.message})`);
   const nv = $("#novideo"); nv.hidden = false; video.style.display = "none";
   nv.textContent = "This video file could not be played. It may be damaged (for example if lolrec or Windows stopped while it was being recorded).";
+  syncControls();
 });
 
 /* ============================================================ filters */
@@ -343,7 +354,7 @@ function renderFilters() {
   // kills and multikills are one split button: two halves, each switched on its own
   const split = counts.kill && counts.multikill;
   $("#chips").innerHTML = mine.map(t => !split ? chip(t) : t === "kill" ? `<span class="split">${chip("kill")}${chip("multikill")}</span>` : t === "multikill" ? "" : chip(t)).join("")
-    || '<span class="sub">no markers in this game</span>';
+    || '<span class="sub">No events in this game</span>';
   const others = Object.keys(counts).filter(t => meta(t).group === "others").reduce((n, t) => n + counts[t], 0);
   const tg = $("#tgOthers");
   tg.innerHTML = label(`Others' events <small>${others}</small>`); tg.classList.toggle("on", prefs.showOthers); tg.disabled = !others;
@@ -422,6 +433,8 @@ function updateFades() {
   w.classList.toggle("up", t > 1);
   w.classList.toggle("down", t + evList.clientHeight < evList.scrollHeight - 1);
   w.style.setProperty("--gut", (evList.offsetWidth - evList.clientWidth) + "px");
+  const last = evList.lastElementChild;
+  w.classList.toggle("full", !!last && last.offsetTop + last.offsetHeight >= evList.clientHeight);
 }
 evList.addEventListener("scroll", () => { updateFollowBtn(); updateFades(); }, {passive: true});
 // "over the list" includes the Follow video button floating on it: counted on the list alone, pointing at the button was
@@ -460,7 +473,8 @@ function renderRuler() {
   }
   for (let i = Math.ceil(S.v0 / step - 1e-9); i <= Math.floor(S.v1 / step + 1e-9); i++) {
     const t = i * step;
-    html += `<i class="tk maj" style="left:${pct(t)}%"></i><span class="tl" style="left:${pct(t)}%">${fmtClock(t, dec)}</span>`;
+    const text = fmtClock(t, dec), end = pct(t) / 100 * W + 3 + text.length * 6.1 > W;   // (6.1px: a digit of the ruler's font)
+    html += `<i class="tk maj" style="left:${pct(t)}%"></i><span class="tl${end ? " end" : ""}" style="left:${pct(t)}%">${text}</span>`;
   }
   el.innerHTML = html;
 }
@@ -553,7 +567,7 @@ function updateHover(e) {
   line.hidden = false; line.style.left = pct(gs) + "%";
   if (hit) {
     const m = hit.m, d = m.data || {};
-    const second = d.victims ? `${d.kills} kills: ${d.victims.join(", ")}` : `click: jump ${S.cfg.seekLead}s before`;
+    const second = d.victims ? `${d.kills} kills: ${d.victims.join(", ")}` : `click: jump ${S.cfg.seekLead} s before`;
     tip.innerHTML = `${markerIcons(m, 20)}<b>${esc(m.label)}</b> <span class="mono">${fmtClock(m.t, 1)}</span><span class="s">${esc(second)}</span>`;
   } else {
     tip.innerHTML = `<b>${fmtClock(gs, 3)}</b>` + (S.drag ? "" : '<span class="s">click to jump here</span>');
@@ -748,9 +762,9 @@ function tick() {
       const w = S.v1 - S.v0;
       if (g > S.v1 - 0.05 * w || g < S.v0) { S.v0 = g - 0.1 * w; S.v1 = S.v0 + w; clampView(); renderTimeline(); }
     }
-    const txt = `Game ${fmtClock(g > -0.05 ? Math.max(0, g) : g, 2)}   Video ${fmtClock(video.currentTime || 0, 2)}   ${fps().toFixed(fps() % 1 ? 2 : 0)} FPS`;
+    const txt = `Game ${fmtClock(g > -0.05 ? Math.max(0, g) : g, 2)} · Video ${fmtClock(video.currentTime || 0, 2)} · ${fps().toFixed(fps() % 1 ? 2 : 0)} FPS`;
     if (txt !== lastClock) { lastClock = txt; $("#clock").textContent = txt; }
-  } else if (S.cur && lastClock !== "x") { lastClock = "x"; $("#clock").textContent = "No video - markers are shown on game time"; }
+  } else if (S.cur && lastClock !== "x") { lastClock = "x"; $("#clock").textContent = "No video - events are shown on game time"; }
   requestAnimationFrame(tick);
 }
 
@@ -904,7 +918,7 @@ async function createClip() {
         if (S.clip === mine) closeClip();     // done: the panel goes away; make another clip any time
         else S.lastJob = null;
         loadClips();
-        toast(`Clip saved: "${c.name}" (${fmtBytes(c.bytes)})` + (c.overTarget ? " - could not get under the size target; try a shorter clip or a bigger size" : ""), false, [
+        toast(`Clip saved: "${c.name}" (${fmtBytes(c.bytes).replace(" ", "\u00a0")})` + (c.overTarget ? " - could not get under the size target; try a shorter clip or a bigger size" : ""), false, [
           {label: "Show in folder", fn: () => api(`/api/clips/${enc(c.id)}/reveal`, {method: "POST"}).catch(e => toast(e.message, true))},
           {label: "Copy file", fn: () => copyClip(c.id)},
         ]);
@@ -957,10 +971,10 @@ async function loadClips() {
   $("#clist").innerHTML = clipsCache.map((c, i) => `<div class="item clipitem" data-i="${i}" draggable="true">
     ${c.hasThumb ? `<img alt="" draggable="false" src="/api/clips/${enc(c.id)}/thumb">` : '<div class="noimg"></div>'}
     <div><div class="champ">${esc(c.name)}</div>
-    <div class="sub">${fmtClock(c.duration)} &middot; ${fmtBytes(c.bytes)}${c.champion ? " &middot; " + esc(c.champion) : ""}</div>
+    <div class="sub">${fmtClock(Math.floor(c.duration))} &middot; ${fmtBytes(c.bytes)}${c.champion ? " &middot; " + esc(c.champion) : ""}</div>
     <div class="sub">${esc((c.createdAt || "").replace("T", " ").slice(0, 16))}</div></div>
     <span class="acts">${iconBtn("copy", "copy", "Copy file")}${iconBtn("del", "bin", "Delete", " danger")}</span></div>`).join("")
-    || '<div class="item sub">No clips yet. Pick a marker and press "Clip", or press I / O while watching.</div>';
+    || '<div class="item sub">No clips yet. Pick an event and press "Clip", or press I / O while watching.</div>';
   refitSide();
 }
 async function deleteClip(id) {
@@ -975,7 +989,8 @@ $("#clist").onclick = e => {
   const act = e.target.closest("[data-act]");
   if (act) { const id = clipsCache[+it.dataset.i].id; return act.dataset.act === "del" ? deleteClip(id) : copyClip(id); }
   const c = clipsCache[+it.dataset.i]; openClipId = c.id;
-  endRename(); $("#dcTitle").textContent = c.name; $("#dcMeta").textContent = `${fmtClock(c.duration)} | ${fmtBytes(c.bytes)} | ${c.quality}`;
+  const quality = String(c.quality || ""), named = quality.startsWith("size:") ? `Fit under ${quality.slice(5)} MB` : quality === "best" ? "Best" : quality === "balanced" ? "Balanced" : quality;
+  endRename(); $("#dcTitle").textContent = c.name; $("#dcMeta").textContent = [fmtClock(Math.floor(c.duration)), fmtBytes(c.bytes), named].filter(Boolean).join(" · ");
   video.pause(); previewEnd = null;                                       // the game video does not play on behind the clip
   clipVideo.volume = video.volume; clipVideo.muted = video.muted;          // one volume for lolrec
   clipVideo.src = `/api/clips/${enc(c.id)}/video`;
@@ -1291,6 +1306,7 @@ $("#stSave").onclick = async () => {
 (async () => {
   try { S.cfg = Object.assign(S.cfg, await api("/api/config")); } catch {}
   $("#cpQuality").value = prefs.quality; $("#cpCustomWrap").hidden = prefs.quality !== "custom"; $("#cpCustom").value = prefs.custom;
+  syncControls();
   await refreshLists(); loadClips();
   if (S.games.length) await openGame(S.games[0].id);
   requestAnimationFrame(tick);

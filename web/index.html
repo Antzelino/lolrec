@@ -44,7 +44,7 @@
 </aside>
 <div id="sideSplit" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to resize (double-click to reset)"></div>
 
-<main id="main">
+<main id="main" class="nogame">
   <header id="gameHead">
     <span id="titleIcon"></span>
     <div class="grow">
@@ -134,7 +134,7 @@
           <option value="custom">Fit under custom size...</option>
         </select>
       </label>
-      <label id="cpCustomWrap" hidden><input autocomplete="off" id="cpCustom" type="number" min="1" step="1" value="15" style="width:70px"> MB</label>
+      <label id="cpCustomWrap" hidden><input autocomplete="off" id="cpCustom" type="number" min="1" step="1" value="15"> MB</label>
       <span class="grow"></span>
       <button id="cpCreate" class="btn primary"><span class="t">Create clip</span></button>
     </div>
@@ -218,7 +218,7 @@
 
 <!-- what the mouse and the keys do (the "keyboard" button by the player controls, or the ? key) -->
 <dialog id="dlgKeys" aria-labelledby="keysTitle">
-  <div class="dlg-head"><svg class="bi keys-ic" aria-hidden="true"><use href="#i-keys"/></svg><b id="keysTitle">Shortcuts</b><span class="grow"></span><button class="btn sm" id="keysClose"><span class="t">Close</span></button></div>
+  <div class="dlg-head"><b id="keysTitle">Shortcuts</b><span class="grow"></span><button class="btn sm" id="keysClose"><span class="t">Close</span></button></div>
   <div class="keys">
     <section>
       <h3>Timeline</h3>

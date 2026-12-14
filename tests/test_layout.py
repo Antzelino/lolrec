@@ -4,7 +4,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import SHOTS, BASE, ffmpeg
 FFMPEG = ffmpeg()
 from playwright.sync_api import sync_playwright
-from web import settle, watch
+from web import settle, until, watch
 res=[]
 MARGINS="""(() => { const r=s=>document.querySelector(s).getBoundingClientRect(), t=r('#tlwrap'), e=r('#evcol');
   return {top: Math.round(r('#gameHead').top), left: Math.round(t.left-r('#side').right), right: Math.round(innerWidth-Math.max(t.right,e.right)),
@@ -90,6 +90,49 @@ with sync_playwright() as p:
     pg.screenshot(path=str(SHOTS / "ui_layout.png"))
     sb = pg.evaluate("['#mlist2', '#glist'].map(s => { const c = getComputedStyle(document.querySelector(s)); return [c.scrollbarWidth, c.scrollbarColor]; })")
     ok(all(w == "thin" and "rgba(0, 0, 0, 0)" in col for w, col in sb), f"Events and History use the thin dark scrollbar, no bright track: {sb}")
+
+    # ---------- tidiness: things that line up, and nothing to press or filter when there is nothing
+    pg=watch(b.new_page(viewport={"width":1500,"height":900})); pg.goto(BASE + "/")
+    pg.wait_for_function("document.querySelectorAll('#mlist2 .mrow').length>5 && document.getElementById('video').readyState>=1"); settle(pg)
+    pg.add_style_tag(content=".item .acts{display:flex!important}")
+    t=pg.evaluate("""(() => { const r=s=>document.querySelector(s).getBoundingClientRect();
+        const last=[...document.querySelectorAll('#ruler .tl')].pop().getBoundingClientRect();
+        return {foot: r('#tlwrap').bottom - r('#btnSettings').bottom, acts: r('#glist .item .kda').right - r('#glist .item .acts').right, ruler: r('#ruler').right - last.right}; })()""")
+    ok(abs(t["foot"])<0.5, f"the Settings button's bottom lines up with the timeline box ({t['foot']:.1f}px off)")
+    ok(abs(t["acts"])<0.5, f"a History row's buttons end where its numbers end ({t['acts']:.1f}px off)")
+    ok(t["ruler"]>=-0.5, f"the last time on the ruler is not cut off ({t['ruler']:.1f}px to spare)")
+    pg.click("#mlist2 .mrow >> nth=1"); pg.hover("#mlist2 .mrow >> nth=1"); pg.click("#mlist2 .mrow >> nth=1 >> [data-cut]"); pg.wait_for_selector("#clipPanel:not([hidden])"); settle(pg)
+    cp=pg.evaluate("""(() => { const p=document.getElementById('clipPanel').getBoundingClientRect(), r=s=>document.querySelector(s).getBoundingClientRect();
+        return [r('#clipPanel b').left-p.left-1, p.right-1-r('#cpClose').right, r('#cpClose').top-p.top-1, p.bottom-1-r('#cpCreate').bottom]; })()""")
+    ok(all(abs(v-10)<0.6 for v in cp), f"the clip panel keeps 10px on every side, like the timeline box: {cp}")
+    heads=[]
+    for opening in ("document.getElementById('btnSettings').click()", "showKeys()", "(() => { ask('Delete?', 'x'); })()"):
+        pg.evaluate(opening); pg.wait_for_selector("dialog[open]"); settle(pg)
+        heads.append(pg.evaluate("document.querySelector('dialog[open] .dlg-head').getBoundingClientRect().height"))
+        if "btnSettings" in opening:
+            s=pg.evaluate("""(() => { const d=document.getElementById('dlgSettings'), x=e=>e.getBoundingClientRect();
+                return {rows: [...d.querySelectorAll('#stLimit label.chk')].map(e=>x(e).height), tick: x(d.querySelector('#stAutostart')).left - x(d.querySelector('h3')).left,
+                        inks: [...new Set([...d.querySelectorAll('label:not(.st-cap label)')].map(e=>getComputedStyle(e).color))]}; })()""")
+            ok(pg.evaluate("(() => { const g=document.querySelector('#dlgSettings .st-grid'); return g.scrollHeight <= g.clientHeight; })()"), "Settings fit a 900px high window without scrolling")
+            ok(len(set(s["rows"]))==1 and abs(s["tick"])<0.5 and len(s["inks"])==1, f"Settings: choices are evenly spaced, the tick box is flush with the headings, all options the same colour: {s}")
+        if "showKeys" in opening:
+            k=pg.evaluate("document.querySelector('#dlgKeys h3').getBoundingClientRect().left - document.getElementById('keysTitle').getBoundingClientRect().left")
+            ok(abs(k)<0.5, f"the shortcuts list starts where its title does ({k:.1f}px off)")
+            ok(pg.evaluate("!document.querySelector('.dlg-head svg')"), "no pop-up has an icon beside its title")
+        pg.evaluate("document.querySelector('dialog[open]').close()")
+    ok(len(set(heads))==1, f"every pop-up window has the same height of title bar: {heads}")
+    off=lambda ids: pg.evaluate("ids => ids.map(i => document.getElementById(i).disabled)", ids)
+    pg.evaluate("S.cur.video = null; unloadVideo(); syncControls()")      # as for a game without a video
+    ok(off(["btnPlay","btnMute","vol"])==[True]*3 and off(["zin","zout","zfit"])==[False]*3, "no video: the player's controls are greyed out, the timeline still zooms")
+    pg.close()
+    pg=watch(b.new_page(viewport={"width":1500,"height":900}))
+    pg.route("**/api/games", lambda r: r.fulfill(json=[])); pg.route("**/api/clips", lambda r: r.fulfill(json=[]))
+    pg.goto(BASE + "/"); until(pg, "!!document.querySelector('#glist .item.sub')"); settle(pg)
+    first=pg.evaluate("""(() => { const see=s=>getComputedStyle(document.querySelector(s)).visibility;
+        return {filters: see('#filters'), playhead: see('#playhead'), row: getComputedStyle(document.querySelector('#glist .item')).cursor,
+                off: ['btnPlay','btnMute','vol','zin','zout','zfit'].every(i => document.getElementById(i).disabled)}; })()""")
+    ok(first=={"filters":"hidden","playhead":"hidden","row":"default","off":True}, f"before the first game: no empty filter buttons or playhead, controls greyed out, the empty note is not clickable: {first}")
+    pg.screenshot(path=str(SHOTS / "layout_first_run.png"))
     b.close()
 print(sum(res),"passed",res.count(False),"failed")
 

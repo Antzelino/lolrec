@@ -148,6 +148,12 @@ every point is answered (fixed, or explained why not).
   (`--force-device-scale-factor`, same pixels as Ctrl +); Playwright's `device_scale_factor` places text differently and has
   passed buttons that were a pixel off. No hover on filter toggles or History/Clips
   tabs, no pressed look; disabled buttons never react to hover; Delete turns red only on hover, except in the confirm box.
+- Spacing and wording (keep new UI to these; `test_layout.py` checks several): 16px margin around the main area, and the
+  sidebar footer's bottom lines up with it; 8px between parts and between action buttons (6px inside a cluster: filters, zoom,
+  field + Browse); boxes (timeline, Events, clip panel) 10px inside; sidebar rows 12px at the sides, their hover buttons ending
+  where the text does; dialogs 14px, every title bar 45px with words only (no icons); selected row = 3px gold bar; small controls have 3px corners, boxes
+  none. Text: parts of a line are joined with " · ", dates to the minute, "events" (not "markers"). Controls with nothing to act
+  on are greyed out (no video: the player; no game: zoom, and the filters are not shown).
 - Layout of the main area: a top part with the video (Play/Mute row under it) on the left and Events as a tall column on the
   right; below it, across the whole width, the Show filters, the timeline and the clip panel. Left column and Events column are
   resizable (widths in the viewer's prefs, one Events width for the whole app); both minimums are *measured* (the left column from

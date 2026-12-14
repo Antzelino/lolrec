@@ -70,7 +70,7 @@ with sync_playwright() as p:
       return [...l.querySelectorAll('.mrow')].map(r => { const q=s=>r.querySelector(s).getBoundingClientRect(), lb=r.querySelector('.lb'), cut=q('.cut'), ic=q('.icons');
         return {n: r.querySelectorAll('.icons .ic').length, fixed: q('.sw').width>0 && q('.mt').right<=ic.left && ic.right<=lb.getBoundingClientRect().left+0.5,
                 text: lb.getBoundingClientRect().width, cut: cut.left>=ic.right+4 && cut.right<=right+0.5 && cut.width>30,
-                edge: Math.abs(lb.getBoundingClientRect().right-(r.getBoundingClientRect().right-8))<1, under: cut.left<lb.getBoundingClientRect().right,
+                edge: Math.abs(lb.getBoundingClientRect().right-(r.getBoundingClientRect().right-10))<1, under: cut.left<lb.getBoundingClientRect().right,
                 cutoff: lb.scrollWidth>lb.clientWidth+0.5, ell: getComputedStyle(lb).textOverflow, title: r.title===lb.textContent, tier: !!r.querySelector('.tier')}; }); }"""
     rows=pg.evaluate(ROWS)
     ok(all(r["fixed"] and r["cut"] and r["title"] and not r["tier"] for r in rows), f"at the minimum ({ew:.0f}px) every row keeps square, time and icons, a whole Clip button beside the icons, its full text as tooltip; no gold number")

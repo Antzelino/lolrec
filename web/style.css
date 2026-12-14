@@ -79,6 +79,7 @@ label.chk { color: var(--text); }
 .tog::before { content: ""; width: 8px; height: 8px; background: var(--c); opacity: .35; }
 .tog.on { color: var(--text); border-color: #4a4a52; background: var(--panel2); }
 .tog.on::before { opacity: 1; }
+.tog:disabled { opacity: .5; cursor: default; }
 .tog small { color: var(--muted); font-size: 11px; line-height: 0; margin-left: 3px; }   /* on the label's baseline */
 .split { display: inline-flex; }                                    /* two toggles as one button: a straight line between */
 .split .tog:first-child { border-radius: 3px 0 0 3px; }
@@ -93,37 +94,45 @@ label.chk { color: var(--text); }
 .panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .list { flex: 1; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; min-height: 0; }
 .filters { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
-#sidefoot { border-top: 1px solid var(--line); padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#sidefoot { border-top: 1px solid var(--line); padding: 12px 12px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end;
+            margin-top: -1px; position: relative; z-index: 1; }   /* 16px: its bottom lines up with the main area's */
 #storage { flex: 1; line-height: 1.3; }
 /* what the recorder is doing (only when lolrec runs as the app, i.e. with its recorder) */
 #recStatus { flex-basis: 100%; min-width: 0; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
 #recStatus .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #5f9e6e; }
 #recStatus.rec { color: var(--text); }
 #recStatus.rec .dot { background: #e5484d; animation: recpulse 1.6s ease-in-out infinite; }
-#recStatus.off .dot { background: #e0a64a; }
+#recStatus.off .dot { background: #e0a63c; }
 #recText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#recWarn { flex-basis: 100%; color: #e0a64a; line-height: 1.3; }
+#recWarn { flex-basis: 100%; color: #e0a63c; line-height: 1.3; }
 @keyframes recpulse { 50% { opacity: .3; } }
-#storage.warn { color: #e0a64a; }
-.item { padding: 8px 12px; border-bottom: 1px solid var(--line); cursor: pointer; position: relative; }
+#storage.warn { color: #e0a63c; }
+.item { padding: 9px 12px; border-bottom: 1px solid var(--line); cursor: pointer; position: relative; }
 .item:hover { background: var(--panel2); }
-.item.sel { background: var(--panel2); box-shadow: inset 2px 0 var(--accent); }
+.item.sel { background: var(--panel2); box-shadow: inset 3px 0 var(--accent); }
+.item.sub { cursor: default; }
+.item.sub:hover { background: none; }
 .item .r1 { display: flex; gap: 8px; align-items: baseline; }
 .item .champ { font-weight: 600; }
 .res { font-size: 11px; color: var(--muted); }
 .res.win { color: #6bbf7a; } .res.lose { color: #d9625c; }
-.item .acts { position: absolute; right: 8px; bottom: 6px; display: none; gap: 4px; }
+.item .acts { position: absolute; right: 12px; bottom: 6px; display: none; gap: 4px; }   /* (12px: under the text's right edge) */
 .item:hover .acts { display: flex; }
 .item.dim { opacity: .55; }
 .pin { color: var(--accent); font-size: 11px; }
 .clipitem { display: flex; gap: 10px; }
-.clipitem img, .clipitem .noimg { width: 96px; height: 54px; object-fit: cover; background: #000; flex: none; }
+.clipitem img, .clipitem .noimg { width: 96px; height: 54px; object-fit: cover; background: #000; border-radius: 3px; flex: none; }
 
 /* main */
 #main { flex: 1; min-width: 0; height: 100vh; overflow: hidden; padding: 16px;   /* the same margin on all four sides */ display: flex; flex-direction: column; gap: 8px; }
 #main > * { flex: none; }
 #gameHead { display: flex; gap: 12px; align-items: flex-start; }
-#gameActions { display: flex; gap: 6px; }
+#gameActions { display: flex; gap: 8px; }
+#gameHead { min-height: 44px; }   /* the champion icon's height, so nothing moves when there is none */
+#gameHead > .grow { min-width: 0; }
+#main:not(.nogame) #title, #main:not(.nogame) #meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* no game yet: nothing to filter and no position to mark (the boxes stay where they will be) */
+#main.nogame #filters, #main.nogame #hoverline, #main.nogame #playhead, #main.nogame #ovwin, #main.nogame #ovplay { visibility: hidden; }
 /* top part: the video (with Play/Mute under it) on the left, the Events list as a tall column on the right, like captions.
    The Events column has one width for the whole app (dragged, remembered); the video takes what is left of the width,
    and the whole top part takes what is left of the height, so the window never shows a scrollbar */
@@ -142,17 +151,18 @@ label.chk { color: var(--text); }
 #main.below #evSplit { display: none; }
 #main.below #evcol { flex: 1 0 calc(var(--row-h) * 6 + 34px); min-width: 0; }   /* (34: heading, its line, the frame) */
 #stage video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
-#stage #novideo { flex: 1; align-self: stretch; }
+#stage #novideo { flex: 1; align-self: stretch; display: flex; align-items: center; justify-content: center; }
 #novideo { padding: 40px; text-align: center; color: var(--muted); background: var(--panel); border: 1px dashed var(--line); }
 
 /* timeline */
 #tlwrap { background: var(--panel); border: 1px solid var(--line); }
-#tl { padding: 10px 10px 4px; cursor: pointer; touch-action: none; user-select: none; }
+#tl { padding: 10px 10px 6px; cursor: pointer; touch-action: none; user-select: none; }
 #tlin { position: relative; }
 #ruler { position: relative; height: 22px; border-bottom: 1px solid var(--line); overflow: hidden; }
 #ruler .tk { position: absolute; bottom: 0; width: 1px; height: 6px; background: #4a4a52; }
 #ruler .tk.maj { height: 12px; background: #77777f; }
 #ruler .tl { position: absolute; top: 1px; padding-left: 3px; font: 11px var(--mono); color: var(--muted); white-space: nowrap; }
+#ruler .tl.end { transform: translateX(-100%); padding: 0 3px 0 0; }   /* no room after its tick: it goes before it */
 #lanes { position: relative; height: 80px; overflow: hidden; background: #121214; }
 #lanes .mk { position: absolute; height: 13px; border-radius: 1px; font: 700 10px/13px var(--mono); text-align: center; color: #15130d; }
 #lanes .mk.sp { opacity: .92; }
@@ -177,16 +187,19 @@ label.chk { color: var(--text); }
 #clock { color: var(--muted); font-size: 12px; }
 
 /* clip panel */
-#clipPanel { background: var(--panel); border: 1px solid var(--accent); padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+#clipPanel { background: var(--panel); border: 1px solid var(--accent); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 .cp-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .cp-status { display: flex; gap: 10px; align-items: center; }
-#cpBar { width: 180px; height: 6px; background: var(--panel2); }
+#cpBar { width: 180px; height: 4px; background: var(--panel2); }
+#cpCustom { width: 66px; }
 #cpFill { display: block; height: 100%; width: 0; background: var(--accent); }
+
+#chips { display: contents; }
 
 /* event list */
 .sectionhead { display: flex; gap: 8px; align-items: baseline; font-weight: 600; margin-top: 4px; }
 :root { --row-h: 30px; }
-.mrow { position: relative; display: flex; gap: 10px; align-items: center; height: var(--row-h); padding: 0 8px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.mrow { position: relative; display: flex; gap: 10px; align-items: center; height: var(--row-h); padding: 0 10px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .mrow:hover { background: var(--panel2); }
 .mrow .sw { width: 8px; height: 8px; flex: none; }
 .mrow .mt { color: var(--muted); width: 48px; font-family: var(--mono); }
@@ -194,14 +207,14 @@ label.chk { color: var(--text); }
 /* the text runs to the right edge and is cut off with "..." only there (the whole text is the row's tooltip); the Clip
    button floats over its end, with a strip of the row's colour so the text stops short of the button's frame */
 .mrow .lb { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mrow .cut { visibility: hidden; position: absolute; right: 8px; top: 0; bottom: 0; margin: auto 0; --gap: 1px; box-shadow: calc(var(--gap) * -1) 0 0 var(--panel2); }   /* --gap: how far the text stops before the button (owner's choice, Dec 2026: 1px, after comparing 1-5 and 8) */
+.mrow .cut { visibility: hidden; position: absolute; right: 10px; top: 0; bottom: 0; margin: auto 0; --gap: 1px; box-shadow: 10px 0 0 var(--panel2), calc(var(--gap) * -1) 0 0 var(--panel2); }   /* --gap: how far the text stops before the button (owner's choice, Dec 2026: 1px, after comparing 1-5 and 8) */
 .mrow:hover .cut, .mrow.now .cut { visibility: visible; }
 .mrow.now { background: var(--panel2); box-shadow: inset 3px 0 var(--accent); }
 .mrow.now .mt { color: var(--text); }
 /* a framed box like the timeline's: its edges line up with the video's top, the Play row's bottom and the timeline's right edge */
 #evcol { flex: 0 1 var(--ev-w, 360px); min-width: var(--ev-min, 240px); min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); }
-#evcol > .sectionhead { flex: none; margin: 0; padding: 6px 8px; line-height: 18px; border-bottom: 1px solid var(--line); }
-#mlist2 > .mrow:last-child { border-bottom: 0; }   /* (the box's own border is under it) */
+#evcol > .sectionhead { flex: none; margin: 0; padding: 6px 10px; line-height: 18px; border-bottom: 1px solid var(--line); }
+#evwrap.full .mrow:last-child { border-bottom: 0; }   /* (rows that reach the box's bottom: its own border is under them) */
 #evwrap { flex: 1 1 0; min-height: 0; position: relative; display: flex; flex-direction: column; }
 /* a short fade at the top / bottom edge of the list while there are more events that way (app.js updateFades: .up / .down);
    not over the scrollbar (--gut), under the Follow video button */
@@ -224,7 +237,7 @@ dialog:focus { outline: none; }   /* a click on its empty space focuses the whol
    was rounded differently from their frames (a pixel high or low, depending on the window's size) */
 dialog { will-change: transform; }
 .dlg-head, .dlg-foot { display: flex; gap: 8px; align-items: center; padding: 10px 14px; }
-.dlg-head { border-bottom: 1px solid var(--line); }
+.dlg-head { border-bottom: 1px solid var(--line); min-height: 45px; }
 .dlg-foot { border-top: 1px solid var(--line); }
 #dlgAsk { width: min(420px, 94vw); }
 #askText { padding: 14px; }
@@ -233,21 +246,24 @@ dialog { will-change: transform; }
 #dcForm { display: flex; flex: 8; gap: 8px; align-items: center; }
 #dcForm[hidden] { display: none; }
 #dcName { flex: 1; min-width: 0; }
-#dcMsg:not(:empty) { color: #ff8a80; padding: 0 14px 8px; }
+#dcMsg:not(:empty) { color: #ee8a85; padding: 0 14px 8px; }
 #dcMeta { padding: 8px 14px; }
-.st-grid { padding: 4px 14px 12px; display: flex; flex-direction: column; gap: 8px; max-height: 70vh; overflow: auto; }
+.st-grid { padding: 4px 14px 14px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 140px); overflow: auto; }   /* (140: title bar, Save bar, a margin) */
 .st-grid input.wide { width: 100%; }
 .st-folder { display: flex; gap: 6px; align-items: flex-end; }   /* a folder: its field and "Browse..." */
 .st-folder input { flex: 1; min-width: 0; }
-.st-grid label { flex-wrap: wrap; }
+.st-grid label { flex-wrap: wrap; color: var(--text); }
+.st-grid label.chk { min-height: 24px; }   /* rows with and without a number box are the same height */
+.st-grid input[type=radio], .st-grid input[type=checkbox] { margin: 0; }   /* flush with the headings and boxes above */
+#stPlan .btn { display: flex; width: max-content; margin-top: 8px; }
 .st-grid input[type=number] { width: 66px; }     /* five digits plus the up/down arrows */
 .st-line { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }   /* one sentence: no extra gap between its parts */
 .notice { border: 1px solid var(--accent); padding: 8px 10px; }
 .notice.bad { border-color: var(--danger); color: #ee8a85; }
 #stMove .meter { margin-top: 7px; }
 /* a folder's caption, with the free space of its drive at the right: quiet, unless the drive is getting full */
-.st-cap { display: flex; align-items: baseline; gap: 8px; margin-bottom: -2px; }
-.st-cap label { flex: 1; }
+.st-cap { display: flex; align-items: center; gap: 8px; min-height: 20px; margin-bottom: -2px; }
+.st-cap label { flex: 1; color: var(--muted); }
 .drive { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .drive .meter { width: 36px; margin: 0; }
 .drive .meter:not(.near):not(.over) i { background: #5a5a62; }
@@ -255,7 +271,7 @@ dialog { will-change: transform; }
 #moveStatus { flex-basis: 100%; color: var(--text); }
 #stVersion { font-size: 11px; opacity: .8; }
 
-#toast { position: fixed; inset: auto 18px 18px auto; margin: 0; color: var(--text); background: #0c0c0d; border: 1px solid #55555e; padding: 8px 14px; z-index: 50; max-width: 420px; }
+#toast { position: fixed; inset: auto 16px 16px auto; margin: 0; color: var(--text); background: #0c0c0d; border: 1px solid #55555e; padding: 8px 14px; z-index: 50; max-width: 420px; }
 #toast.bad { border-color: var(--danger); }
 
 /* ---------- v2.1 additions ---------- */
@@ -277,13 +293,10 @@ dialog { will-change: transform; }
 .item.game .r1 > * { flex: none; }
 .item.game .champ { font-size: 14px; font-weight: 600; }
 .item.game .kda { font: 600 14px var(--mono); color: var(--text); margin-left: auto; padding-left: 12px; }
-.item.game .badge { font-size: 11px; color: var(--accent); border: 1px solid #5b4a25; border-radius: 2px; padding: 0 5px; }
+.item.game .badge { font-size: 11px; color: var(--accent); border: 1px solid #5b4a25; border-radius: 3px; padding: 0 5px; }
 .item.game .badge.dim { color: var(--muted); border-color: var(--line); }
 .item.game .res { font-size: 12px; font-weight: 600; }
 .item.game .r2 { display: flex; gap: 8px; align-items: center; margin-top: 1px; }
-.item.game { position: relative; }
-.item.game .acts { position: absolute; right: 8px; bottom: 6px; display: none; background: var(--panel2); }
-.item.game:hover .acts { display: flex; }
 .item.game .badge { white-space: nowrap; flex: none; }
 .item.game .r2 .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 #titleIcon { display: flex; align-items: center; }
@@ -322,9 +335,10 @@ dialog { will-change: transform; }
 #vol { -webkit-appearance: none; appearance: none; width: 110px; height: 18px; background: transparent; margin: 0; --v: 1; --th: 14px; cursor: pointer; }
 /* hover = "you can act here" (drag, click or use the mouse wheel): a soft pill behind it and a slightly bigger thumb */
 #vol { border-radius: 9px; padding: 0 4px; box-sizing: content-box; transition: background-color .12s; }
-#vol:hover, .kbd #vol:focus-visible { background-color: rgba(255,255,255,.08); }
-#vol:hover::-webkit-slider-thumb { transform: scale(1.1); }
-#vol:hover::-moz-range-thumb { transform: scale(1.1); }
+#vol:hover:not(:disabled), .kbd #vol:focus-visible { background-color: rgba(255,255,255,.08); }
+#vol:hover:not(:disabled)::-webkit-slider-thumb { transform: scale(1.1); }
+#vol:hover:not(:disabled)::-moz-range-thumb { transform: scale(1.1); }
+#vol:disabled { opacity: .5; cursor: default; }
 #vol::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) calc(var(--v) * (100% - var(--th)) + var(--th) / 2), #3a3a42 0); }
 #vol::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #eee; border: 0; margin-top: -5px; }
 #vol::-moz-range-track { height: 4px; border-radius: 2px; background: #3a3a42; }
@@ -335,8 +349,7 @@ dialog { will-change: transform; }
 
 /* the shortcuts list: two columns of "key - what it does" */
 #dlgKeys { width: min(600px, 94vw); }
-#dlgKeys .keys-ic { width: 16px; height: 16px; fill: currentColor; color: var(--muted); flex: none; }
-.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; padding: 4px 16px 16px; }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; padding: 4px 14px 14px; }
 .keys h3 { margin: 12px 0 6px; }
 .keys dl { display: grid; grid-template-columns: max-content 1fr; gap: 7px 14px; margin: 0; align-items: center; }
 .keys dt { white-space: nowrap; color: var(--muted); font-size: 12px; }
@@ -351,7 +364,7 @@ input[type=radio] { accent-color: var(--accent); }
 input[type=checkbox] { accent-color: var(--accent); }
 .usage { font-size: 12px; color: var(--text); }
 .usage.dim { color: var(--muted); }
-#toast:popover-open { display: flex; gap: 10px; align-items: center; }
+#toast:popover-open { display: flex; gap: 8px; align-items: center; }
 #toast .grow { min-width: 0; }
 .btn.primary:disabled { background: var(--panel2); border-color: var(--line); color: var(--muted); }
 
@@ -378,7 +391,7 @@ body.dragging.dy, body.dragging.dy * { cursor: row-resize !important; }
 .panel.measure { position: fixed; left: 0; top: 0; visibility: hidden; width: max-content; height: auto; flex: none; }
 .panel.measure .list { overflow: visible; flex: none; }
 .panel.measure .clipitem .champ { max-width: 10ch; }
-.clipitem .champ { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clipitem .champ { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .clipitem .sub { white-space: nowrap; }
 .clipitem > div { min-width: 0; }
 .panel.measure .item.sub { width: 0; padding: 0; overflow: hidden; border: 0; }
