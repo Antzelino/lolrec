@@ -35,6 +35,3 @@ Things agreed on but not done yet.
     champions get their new picture.
   - *A test.* No test covers this. Add one where the fake Data Dragon learns a champion only after the game was saved,
     and the icon then appears in the viewer.
-
-- **README screenshots for the new layout.** Events now sits beside the video (under the timeline in tall windows); retake
-  `docs/screenshots/main.jpg` and `clip.jpg` from real games (every summoner name and the chat blurred).

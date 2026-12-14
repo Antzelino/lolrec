@@ -124,9 +124,12 @@ every point is answered (fixed, or explained why not).
   the `LOLREC_TEST_*` variables (it would register itself in Windows start-up and use the real data folder). Also: Windows calls the null device
   a console, so start the exe with a pipe (not DEVNULL) to test the double-click path.
 - `TODO.md` - things agreed with the owner but not done yet; remove an item when it is done.
-- `PLAN-native-app.md` - what is done and what is left on the way to an app that just works (tray app, own capture, own window are done; an installer is the main open item). `README.md` - user-facing docs: **update it with every
-  user-visible change**. Its pictures are in `docs/screenshots/` (public on GitHub): taken from real games, with **every summoner
-  name and the chat blurred** (the owner's too); keep it that way when retaking them.
+- `PLAN-native-app.md` - what is done and what is left on the way to an app that just works (tray app, own capture, own window are done; an installer is the main open item). User docs, **update them with every
+  user-visible change**: `README.md` is the GitHub front page for first-time visitors (what it is, pictures, features, install,
+  basics, FAQ) - keep it short; the details go in `docs/guide.md` (the full user guide) and developer matters (config-only knobs,
+  analyzers, tests, building) in `docs/developing.md`. The pictures are in `docs/screenshots/` (public on GitHub): taken from real
+  games, with **every summoner name and the chat blurred** (the owner's too; names also show above the health bars); keep it that
+  way when retaking them.
 
 ## Key facts
 - Video time = game time + `video.offset` (median of poll clock time minus gameTime, minus the video's `rec_start`). Recording starts on the
