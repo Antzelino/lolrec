@@ -8,7 +8,7 @@ It is one program that runs quietly in the background (an icon in the taskbar co
 the game window and records the sound, logs the game's events, and shows them in its own window to browse games, watch them,
 make clips and change settings.
 
-![The viewer: your games on the left, the video, and a timeline and list of your kills, deaths, assists and multikills](docs/screenshots/main.jpg)
+![The viewer: your games on the left, the video with the list of your kills, deaths, assists and multikills beside it, and the timeline below](docs/screenshots/main.jpg)
 
 Making a clip: zoom in on a moment, drag the gold edges, and press *Create clip*.
 
