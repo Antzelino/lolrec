@@ -227,6 +227,7 @@ with sync_playwright() as p:
     pg.check("input[name=limit][value=gb]"); pg.fill("#stMaxGb", "0.00001")
     ok("Over the limit" in pg.inner_text("#stUsageText") and pg.evaluate("document.getElementById('stUsageMeter').classList.contains('over')"), "an exceeded limit is called out in red: " + pg.inner_text("#stUsageText"))
     ok(pg.is_hidden("#stLimitWarn"), "a small size limit: no warning about the drive")
+    settle(pg)   # (the page's own look at the drives must not land after the made-up one below)
     here = pg.evaluate("stDrive0.toUpperCase()")       # 50 GB free on the games' own drive (+ the small test games)
     pg.evaluate(f"showDrives({{games: {{free: 50e9, total: 1e12, drive: '{here}'}}}})")
     pg.fill("#stMaxGb", "99999"); warn = pg.inner_text("#stLimitWarn")

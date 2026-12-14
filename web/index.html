@@ -57,17 +57,29 @@
     </div>
   </header>
 
-  <div id="stage">
-    <video id="video" preload="metadata" disablepictureinpicture></video>
-    <div id="novideo" hidden></div>
-  </div>
+  <div id="top">
+    <div id="vidcol">
+      <div id="stage">
+        <video id="video" preload="metadata" disablepictureinpicture></video>
+        <div id="novideo" hidden></div>
+      </div>
 
-  <div id="transport">
-    <button id="btnPlay" class="btn sm icbtn" title="Play / pause (Space)"><span class="swap"><span><svg class="bi" aria-hidden="true"><use href="#i-play"/></svg><span class="t">Play</span></span><span><svg class="bi" aria-hidden="true"><use href="#i-pause"/></svg><span class="t">Pause</span></span></span></button>
-    <button id="btnMute" class="btn sm icbtn icon-only" title="Mute (M)" aria-label="Mute"><svg class="bi bi-lg" aria-hidden="true"><use href="#i-sound"/></svg><svg class="bi bi-lg" aria-hidden="true"><use href="#i-muted"/></svg></button>
-    <input id="vol" type="range" min="0" max="1" step="0.01" title="Volume - drag, click or use the mouse wheel (only for this viewer; exported clips are not affected)">
-    <span class="grow"></span>
-    <button id="btnKeys" class="btn sm icbtn icon-only" title="Shortcuts (?)" aria-label="Shortcuts"><svg class="bi bi-lg" aria-hidden="true"><use href="#i-keys"/></svg></button>
+      <div id="transport">
+        <button id="btnPlay" class="btn sm icbtn" title="Play / pause (Space)"><span class="swap"><span><svg class="bi" aria-hidden="true"><use href="#i-play"/></svg><span class="t">Play</span></span><span><svg class="bi" aria-hidden="true"><use href="#i-pause"/></svg><span class="t">Pause</span></span></span></button>
+        <button id="btnMute" class="btn sm icbtn icon-only" title="Mute (M)" aria-label="Mute"><svg class="bi bi-lg" aria-hidden="true"><use href="#i-sound"/></svg><svg class="bi bi-lg" aria-hidden="true"><use href="#i-muted"/></svg></button>
+        <input id="vol" type="range" min="0" max="1" step="0.01" title="Volume - drag, click or use the mouse wheel (only for this viewer; exported clips are not affected)">
+        <span class="grow"></span>
+        <button id="btnKeys" class="btn sm icbtn icon-only" title="Shortcuts (?)" aria-label="Shortcuts"><svg class="bi bi-lg" aria-hidden="true"><use href="#i-keys"/></svg></button>
+      </div>
+    </div>
+    <div id="evSplit" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to make the events list wider or narrower (double-click to reset)"></div>
+    <div id="evcol">
+      <div class="sectionhead"><span>Events</span> <span id="mcount" class="sub"></span></div>
+      <div id="evwrap">
+        <div id="mlist2"></div>
+        <button id="btnFollow" class="btn" hidden title="Scroll the list along with the video again"><span class="t">Follow video</span></button>
+      </div>
+    </div>
   </div>
 
   <div id="filters" class="bar">
@@ -131,13 +143,6 @@
       <span id="cpMsg"></span>
     </div>
   </section>
-
-  <div id="evSplit" role="separator" aria-orientation="horizontal" tabindex="0" title="Drag to resize the events list (double-click to reset)"></div>
-  <div class="sectionhead"><span>Events</span> <span id="mcount" class="sub"></span></div>
-  <div id="evwrap">
-    <div id="mlist2"></div>
-    <button id="btnFollow" class="btn" hidden title="Scroll the list along with the video again"><span class="t">Follow video</span></button>
-  </div>
 </main>
 
 <dialog id="dlgClip">

@@ -68,7 +68,7 @@ function fmtBytes(n) {
 /* ============================================================ preferences (this browser only) */
 const PREF_KEY = "lolrec.prefs";
 const prefs = Object.assign({showOthers: false, hidden: [], quality: "balanced", custom: 15,
-  sideW: 320, evH: 230, volume: 1, muted: false}, (() => {
+  sideW: 320, volume: 1, muted: false}, (() => {
   try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })());
 function savePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch {} }
 
@@ -346,18 +346,21 @@ function renderAll() { if (!S.cur) return; applyFilters(); renderClipPanel(); }
 
 function renderList() {
   $("#mcount").textContent = `${S.shown.length} shown`;
-  $("#mlist2").innerHTML = S.shown.map((m, i) => `<div class="mrow" data-i="${i}">
+  // (no gold multikill number here: the text already says "Penta Kill"; the timeline markers keep it)
+  $("#mlist2").innerHTML = S.shown.map((m, i) => `<div class="mrow" data-i="${i}" title="${esc(m.label)}">
     <span class="sw" style="background:${meta(m.type).color}"></span><span class="mt">${fmtClock(m.t)}</span>
     ${markerIcons(m, 22) || '<span class="icons"></span>'}
-    <span>${esc(m.label)}</span>
-    ${m.tier ? `<span class="tier">${m.tier}</span>` : '<span class="grow"></span>'}
+    <span class="lb">${esc(m.label)}</span>
     ${S.cur.video ? '<button class="btn sm cut" data-cut title="Make a clip around this"><span class="t">Clip</span></button>' : ""}</div>`).join("");
   S.activeIdx = -2; S.needsCenter = true;
+  updateFades();
 }
 
 /* ------------------------------------------------ "now playing" event, like live captions
    The event the video has reached is highlighted. The list follows it (centered) unless you are using the list:
-   the pointer is over it, or you scrolled it by hand (then a "Follow video" button appears). */
+   the pointer is over it, or you scrolled it by hand (then a "Follow video" button appears).
+   Before the first event nothing is highlighted, but the list still follows the video: to its top (the first row);
+   after the last event, the last row is the current one, which puts the list at its end. */
 const evList = $("#mlist2");
 let listHover = false, manualUntil = 0;
 const canFollow = () => !listHover && performance.now() > manualUntil;
@@ -372,8 +375,10 @@ function activeIndex(g) {
   let k = -1; for (let i = 0; i < S.shown.length; i++) if (S.shown[i].t <= g + 0.02) k = i;
   return k;
 }
+// the row the list follows: the current event, or the first row before the first event (-2 = not worked out yet)
+const followRow = () => evList.children[S.activeIdx === -1 ? 0 : S.activeIdx];
 function centerActive(smooth = true) {
-  const row = evList.children[S.activeIdx]; if (!row) return;
+  const row = followRow(); if (!row) return;
   const top = row.offsetTop - (evList.clientHeight - row.offsetHeight) / 2;
   evList.scrollTo({top: Math.max(0, Math.round(top)), behavior: smooth ? "smooth" : "auto"});
   S.needsCenter = false;
@@ -384,7 +389,7 @@ function updateActive(g) {
     const old = evList.children[S.activeIdx], nw = evList.children[i];
     if (old) old.classList.remove("now");
     if (nw) nw.classList.add("now");
-    S.activeIdx = i; S.needsCenter = i >= 0;
+    S.activeIdx = i; S.needsCenter = true;
   }
   if (S.needsCenter && canFollow()) centerActive();
   updateFollowBtn();
@@ -392,16 +397,31 @@ function updateActive(g) {
 // when the current event is out of view and you are not being followed, a button at the edge of the list (the side the
 // video's position is on) brings you back
 function updateFollowBtn() {
-  const btn = $("#btnFollow"), row = evList.children[S.activeIdx];
+  const btn = $("#btnFollow"), row = followRow();
   if (!row || canFollow()) { btn.hidden = true; return; }
   const top = row.offsetTop - evList.scrollTop, bottom = top + row.offsetHeight;
   const above = bottom <= 4, below = top >= evList.clientHeight - 4;
   btn.hidden = !(above || below);
-  if (!btn.hidden) { btn.className = "btn " + (above ? "top" : "bottom"); btn.innerHTML = label((above ? "\u2191 " : "\u2193 ") + "Follow video"); }
+  // only touch the button when its side changes: this runs every frame, and a label rebuilt while it was being pressed
+  // made the browser drop the click (it only worked when pressed beside the words)
+  const side = above ? "top" : "bottom";
+  if (!btn.hidden && btn.dataset.side !== side) {
+    btn.dataset.side = side; btn.className = "btn " + side; btn.innerHTML = label((above ? "\u2191 " : "\u2193 ") + "Follow video");
+  }
 }
-evList.addEventListener("scroll", () => updateFollowBtn(), {passive: true});
-evList.addEventListener("mouseenter", () => listHover = true);
-evList.addEventListener("mouseleave", () => { listHover = false; });
+// a short fade at the list's top / bottom edge while there are more events that way
+function updateFades() {
+  const w = $("#evwrap"), t = evList.scrollTop;
+  w.classList.toggle("up", t > 1);
+  w.classList.toggle("down", t + evList.clientHeight < evList.scrollHeight - 1);
+  w.style.setProperty("--gut", (evList.offsetWidth - evList.clientWidth) + "px");
+}
+evList.addEventListener("scroll", () => { updateFollowBtn(); updateFades(); }, {passive: true});
+// "over the list" includes the Follow video button floating on it: counted on the list alone, pointing at the button was
+// leaving the list, so (more than 6 s after a scroll, video playing) the button hid, the pointer was over the list again,
+// the button came back, and so on - a fast flicker
+$("#evwrap").addEventListener("mouseenter", () => listHover = true);
+$("#evwrap").addEventListener("mouseleave", () => { listHover = false; });
 const userScrolled = () => { manualUntil = performance.now() + 6000; };
 evList.addEventListener("wheel", userScrolled, {passive: true});
 evList.addEventListener("touchmove", userScrolled, {passive: true});
@@ -1275,8 +1295,9 @@ $("#stSave").onclick = async () => {
 
 
 /* ============================================================ resizable panes
-   Left column: drag the thin bar between it and the main area. Events list: drag the bar above "Events". The video
-   always takes whatever height is left, so the window never needs a scrollbar. Sizes are remembered in this browser. */
+   Left column: drag the thin bar between it and the main area. Events column: drag the handle between the video and
+   Events. The video always takes whatever width is left (and the top part whatever height is left), so the window never
+   needs a scrollbar. Both widths are remembered in this browser (lolrec's window keeps its profile in the data folder). */
 const rootEl = document.documentElement;
 const sideMax = () => Math.min(560, Math.round(innerWidth * 0.5));
 let sideLo = 240;   // the narrowest the column may be: the width at which its widest row still fits completely
@@ -1303,15 +1324,38 @@ function setSideW(w, save) {
   return w;
 }
 function refitSide() { updateSideMin(); setSideW(prefs.sideW, false); renderTimelineSoon(); }
-function setEvH(h, max, save) {
-  h = clamp(Math.round(h), evMin(), Math.max(evMin(), max));
-  rootEl.style.setProperty("--ev-h", h + "px");
-  if (save) { prefs.evH = h; savePrefs(); }
-  return h;
+// Events column: measured on a stand-in row (square, time, killer icon, arrow, victim icon, text, Clip button), so it
+// holds at every zoom and font. The Clip button floats over the end of the text. Minimum: the start of the text still
+// shows, and the button fits beside the icons. Starting width (until the user drags it): a typical row's text and the
+// button side by side.
+const VID_MIN_W = 320;            // the video never gets narrower than this
+let evLo = 240, evStart = 360;
+function measureEv() {
+  const list = $("#mlist2"), probe = document.createElement("div");
+  probe.className = "mrow"; probe.style.cssText = "position:fixed;left:0;top:0;visibility:hidden;width:max-content";
+  const ic = '<span class="ic s22 fb">AB</span>';
+  probe.innerHTML = `<span class="sw"></span><span class="mt">88:88</span><span class="icons">${ic}<span class="arrow">&rsaquo;</span>${ic}</span>`
+    + '<span class="lb" style="flex:none">You killed Miss Fortune</span><button class="btn sm cut"><span class="t">Clip</span></button>';
+  list.appendChild(probe);
+  const gutter = list.offsetWidth - list.clientWidth + $("#evcol").offsetWidth - $("#evcol").clientWidth;   // the scrollbar's room and the frame
+  const lb = probe.querySelector(".lb"), cut = probe.querySelector(".cut"), room = cut.offsetWidth + 10;   // (10: the row's gap)
+  evStart = Math.ceil(probe.getBoundingClientRect().width + room + gutter);
+  lb.textContent = "You killed";                             // "the start of the text": about "You kill..."
+  lb.style.minWidth = room + "px";                           // and room for the button without covering the icons
+  evLo = Math.ceil(probe.getBoundingClientRect().width + gutter);
+  probe.remove();
+  rootEl.style.setProperty("--ev-min", evLo + "px");
 }
-const cssPx = (el, prop) => parseFloat(getComputedStyle(el)[prop]) || 0;
-const evMin = () => cssPx($("#evwrap"), "minHeight");
-const evMax = () => $("#evwrap").getBoundingClientRect().height + $("#stage").getBoundingClientRect().height - cssPx($("#stage"), "minHeight");  // the video keeps its minimum height
+const mainW = () => { const m = $("#main"), c = getComputedStyle(m); return m.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight); };
+const evMax = () => Math.max(evLo, mainW() - $("#evSplit").offsetWidth - VID_MIN_W);
+function setEvW(w, save) {
+  w = clamp(Math.round(w), evLo, Math.max(evLo, evMax()));
+  rootEl.style.setProperty("--ev-w", w + "px");
+  if (save) { prefs.evW = w; savePrefs(); }
+  return w;
+}
+const evPref = () => prefs.evW > 0 ? prefs.evW : evStart;
+function refitEv() { measureEv(); setEvW(evPref(), false); }
 function dragBar(el, axis, start, move, done) {
   el.addEventListener("pointerdown", e => {
     if (e.button !== 0) return;
@@ -1325,22 +1369,53 @@ function dragBar(el, axis, start, move, done) {
 }
 dragBar($("#sideSplit"), "x", () => { updateSideMin(); return {w: $("#side").getBoundingClientRect().width}; }, (s, d) => setSideW(s.w + d, false),
   () => { prefs.sideW = Math.round($("#side").getBoundingClientRect().width); savePrefs(); renderTimelineSoon(); });
-dragBar($("#evSplit"), "y", () => ({h: $("#evwrap").getBoundingClientRect().height, max: evMax()}), (s, d) => setEvH(s.h - d, s.max, false),
-  () => { prefs.evH = Math.round($("#evwrap").getBoundingClientRect().height); savePrefs(); });
+dragBar($("#evSplit"), "x", () => ({w: $("#evcol").getBoundingClientRect().width}), (s, d) => setEvW(s.w - d, false),
+  () => setEvW($("#evcol").getBoundingClientRect().width, true));
 $("#sideSplit").addEventListener("dblclick", () => { setSideW(320, true); renderTimelineSoon(); });
-$("#evSplit").addEventListener("dblclick", () => setEvH(230, evMax(), true));
+$("#evSplit").addEventListener("dblclick", () => { delete prefs.evW; savePrefs(); setEvW(evStart, false); });   // back to the starting width
 $("#sideSplit").addEventListener("keydown", e => {
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; e.preventDefault();
   setSideW($("#side").getBoundingClientRect().width + (e.key === "ArrowRight" ? 24 : -24), true); renderTimelineSoon();
 });
 $("#evSplit").addEventListener("keydown", e => {
-  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return; e.preventDefault();
-  setEvH($("#evwrap").getBoundingClientRect().height + (e.key === "ArrowUp" ? 30 : -30), evMax(), true);
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; e.preventDefault();
+  setEvW($("#evcol").getBoundingClientRect().width + (e.key === "ArrowLeft" ? 24 : -24), true);
 });
 let tlSoon = 0; function renderTimelineSoon() { cancelAnimationFrame(tlSoon); tlSoon = requestAnimationFrame(() => S.cur && renderTimeline()); }
 // the timeline is as wide as the main area, so redraw when that changes; keep the highlighted event centered when the list is resized
 new ResizeObserver(() => renderTimelineSoon()).observe($("#tlwrap"));
-new ResizeObserver(() => { if (S.activeIdx >= 0 && canFollow()) centerActive(false); updateFollowBtn(); }).observe(evList);
-window.addEventListener("resize", () => setSideW(prefs.sideW, false));
-updateSideMin(); setSideW(prefs.sideW, false); setEvH(prefs.evH, 100000, false);
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(refitSide);
+new ResizeObserver(() => { if (canFollow()) centerActive(false); updateFollowBtn(); updateFades(); }).observe(evList);
+window.addEventListener("resize", () => { setSideW(prefs.sideW, false); measureEv(); });   // (also a zoom change)
+/* Where the Events list goes: beside the video (a tall column, the usual case on a wide screen) or under the timeline
+   (a tall window, e.g. a portrait screen, where a column beside the video would squeeze the picture into a strip with black
+   bars above and below). Whichever way the video comes out bigger wins; beside it wins ties and anything up to 10% (it shows
+   many more events). Worked out from the window, the left column and the video's shape only - not from the Events width the
+   user dragged, nor from the clip panel opening - so the list never jumps while the user is doing something. */
+const BELOW_ROWS = 6;            // the fewest event rows under the timeline
+function pickLayout() {
+  const m = $("#main"), c = getComputedStyle(m), gap = parseFloat(c.rowGap) || 8;
+  const fixed = ["#gameHead", "#filters", "#tlwrap"].reduce((h, s) => h + $(s).offsetHeight + gap, 0);
+  const h = m.clientHeight - parseFloat(c.paddingTop) - parseFloat(c.paddingBottom) - fixed - $("#transport").offsetHeight - gap;
+  const ar = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9, w = mainW();
+  // (the handle's width from its style: under the timeline it is hidden and would count as 0, which flipped the choice back
+  // and forth on every step of a window resize near the switch point)
+  const beside = Math.min(w - (parseFloat(getComputedStyle($("#evSplit")).width) || 0) - evStart, h * ar);
+  const below = Math.min(w, (h - $("#evcol .sectionhead").offsetHeight - 2 - BELOW_ROWS * cssPx(rootEl, "--row-h") - gap) * ar);   // (2: the frame)
+  // a switch must win by a few pixels, so a window resting right at the switch point (or a zoom's rounding) cannot flicker
+  const was = m.classList.contains("below"), now = below > beside * 1.1 + (was ? -4 : 4);
+  if (was !== now) { m.classList.toggle("below", now); renderTimelineSoon(); }
+}
+const cssPx = (el, prop) => parseFloat(getComputedStyle(el).getPropertyValue(prop)) || 0;
+function onVideoShape() {
+  if (video.videoWidth && video.videoHeight) rootEl.style.setProperty("--ar", `${video.videoWidth} / ${video.videoHeight}`);
+  pickLayout();
+}
+video.addEventListener("loadedmetadata", onVideoShape);
+// the main area got wider or narrower (window, left column): the Events column keeps its width while the video keeps its
+// minimum, and the list may move beside or under the video (also when the parts above/below the video change height, e.g.
+// once the timeline is drawn)
+const layoutObs = new ResizeObserver(() => { pickLayout(); setEvW(evPref(), false); });
+for (const s of ["#main", "#gameHead", "#filters", "#tlwrap"]) layoutObs.observe($(s));
+delete prefs.evH;   // (the old events height, from when the list was under the timeline)
+updateSideMin(); setSideW(prefs.sideW, false); refitEv();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { refitSide(); refitEv(); pickLayout(); });

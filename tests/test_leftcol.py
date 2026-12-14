@@ -62,24 +62,37 @@ with sync_playwright() as p:
     pg.click("#tabs [data-tab=games]")
     chips=pg.eval_on_selector_all("#chips .tog","e=>e.map(x=>x.textContent.replace(/[0-9\\s]+$/,'').trim())")
     ok(chips==["Kills","Deaths","Assists"], f"filter order follows K/D/A: {chips}")
-    # --- events minimum: exactly three rows, separator lines visible
-    pg.click("#tgOthers"); settle(pg)
-    drag(pg,"#evSplit",0,3000); hh=pg.evaluate("document.getElementById('evwrap').getBoundingClientRect().height")
-    rows=pg.evaluate("document.querySelector('.mrow').getBoundingClientRect().height")
-    ok(hh==3*rows+1 and rows==30, f"minimum list height = 3 rows + the top line ({hh}px, row {rows}px)")
-    for pos in (0, 17, 45, 100, 9999):
-        pg.evaluate(f"document.getElementById('mlist2').scrollTop={pos}"); settle(pg)
-        r=pg.evaluate("""() => { const l=document.getElementById('mlist2'), a=l.getBoundingClientRect(); const full=[...l.children].filter(e=>{const b=e.getBoundingClientRect(); return b.top>=a.top-0.5 && b.bottom<=a.bottom+0.5}).length;
-          return [getComputedStyle(l).borderTopWidth, full]; }""")
-        ok(r[0]=="1px", f"scrollTop {pos}: top separator line is always there (border {r[0]}), whole rows visible: {r[1]}")
-    pg.evaluate("document.getElementById('mlist2').scrollTop=0")
-    pg.evaluate("document.getElementById('video').currentTime = 12.5 + S.cur.video.offset"); settle(pg)
-    r=pg.evaluate("""() => { const l=document.getElementById('mlist2'), a=l.getBoundingClientRect(); return [...l.children].map(e=>{const b=e.getBoundingClientRect(); return [Math.round(b.top-a.top), Math.round(b.bottom-a.top)]}).filter(x=>x[1]>0&&x[0]<a.height); }""")
-    ok(len([x for x in r if x[0]>=0 and x[1]<=91])==3 and r[-1][1]==91, f"while following at the minimum, exactly 3 whole rows are shown: {r}")
-    pg.screenshot(path=str(SHOTS / "ui_evmin.png"), clip={"x":300,"y":700,"width":1100,"height":200})
+    # --- events column at its minimum width: square, time, icons and the start of the text fit; the Clip button floats over
+    #     the end of the text (never over the icons); the text is cut with "..." only at the right edge
+    pg.click("#tgOthers"); pg.set_viewport_size({"width":1600,"height":900}); settle(pg)   # (wide enough for Events beside the video with this wide left column)
+    drag(pg,"#evSplit",3000,0); ew=W(pg,"#evcol")
+    ROWS="""() => { const l=document.getElementById('mlist2'), a=l.getBoundingClientRect(), right=a.left+l.clientWidth;
+      return [...l.querySelectorAll('.mrow')].map(r => { const q=s=>r.querySelector(s).getBoundingClientRect(), lb=r.querySelector('.lb'), cut=q('.cut'), ic=q('.icons');
+        return {n: r.querySelectorAll('.icons .ic').length, fixed: q('.sw').width>0 && q('.mt').right<=ic.left && ic.right<=lb.getBoundingClientRect().left+0.5,
+                text: lb.getBoundingClientRect().width, cut: cut.left>=ic.right+4 && cut.right<=right+0.5 && cut.width>30,
+                edge: Math.abs(lb.getBoundingClientRect().right-(r.getBoundingClientRect().right-8))<1, under: cut.left<lb.getBoundingClientRect().right,
+                cutoff: lb.scrollWidth>lb.clientWidth+0.5, ell: getComputedStyle(lb).textOverflow, title: r.title===lb.textContent, tier: !!r.querySelector('.tier')}; }); }"""
+    rows=pg.evaluate(ROWS)
+    ok(all(r["fixed"] and r["cut"] and r["title"] and not r["tier"] for r in rows), f"at the minimum ({ew:.0f}px) every row keeps square, time and icons, a whole Clip button beside the icons, its full text as tooltip; no gold number")
+    ok(all(r["edge"] and r["under"] for r in rows), "the text runs to the row's right edge (just before the scrollbar), under the Clip button")
+    ok(pg.evaluate("getComputedStyle(document.querySelector('#mlist2 .mrow .cut')).boxShadow").endswith("-1px 0px 0px 0px"), "the text stops 1px before the Clip button's frame (the owner's choice)")
+    ok(all(r["text"]>=30 for r in rows if r["n"]<=2), f"rows with one victim still show the start of their text: {[round(r['text']) for r in rows]}")
+    ok(any(r["cutoff"] for r in rows) and all(r["ell"]=="ellipsis" for r in rows), "text that does not fit is cut off with '...'")
+    ok(pg.evaluate("(() => { const l=document.getElementById('mlist2'); return l.scrollWidth<=l.clientWidth; })()"), "no sideways scrolling in the list")
+    pg.hover("#mlist2 .mrow >> nth=1"); settle(pg)
+    ok(pg.is_visible("#mlist2 .mrow >> nth=1 >> .cut") and pg.evaluate("getComputedStyle(document.querySelectorAll('#mlist2 .mrow')[1].querySelector('.cut')).visibility")=="visible", "hovering a row shows its Clip button")
+    ok(pg.evaluate("document.querySelector('#lanes .mk.sp').textContent").isdigit(), "the timeline marker keeps its multikill number")
+    pg.screenshot(path=str(SHOTS / "ui_evmin.png"), clip=pg.locator("#evcol").bounding_box())
+    # at the starting width a typical row is not cut, and its Clip button sits beside its text, not on it
+    pg.dblclick("#evSplit"); settle(pg)
+    row=pg.locator("#mlist2 .mrow:has-text('You killed Ahri')"); row.hover(); settle(pg)
+    r=row.evaluate("r => { const lb=r.querySelector('.lb'), c=r.querySelector('.cut').getBoundingClientRect(), rg=document.createRange(); rg.selectNodeContents(lb); return [lb.scrollWidth<=lb.clientWidth, rg.getBoundingClientRect().right<=c.left-6]; }")
+    ok(r==[True,True], f"starting width: 'You killed Ahri' is whole and the Clip button does not cover it: {r}")
+    pg.screenshot(path=str(SHOTS / "ui_evstart.png"), clip=pg.locator("#evcol").bounding_box())
     pg.set_viewport_size({"width":1100,"height":600}); settle(pg)
-    print(pg.evaluate("(() => { const q=s=>Math.round(document.querySelector(s).getBoundingClientRect().height); return {main: document.getElementById('main').clientHeight, sh: document.getElementById('main').scrollHeight, stage:q('#stage'), ev:q('#evwrap'), head:q('#gameHead'), tr:q('#transport'), f:q('#filters'), tl:q('#tlwrap'), sp:q('#evSplit'), sec:q('.sectionhead')}; })()"))
-    ok(pg.evaluate("[document.documentElement.scrollHeight<=innerHeight, document.getElementById('main').scrollHeight<=document.getElementById('main').clientHeight+0.5]")==[True,True], "1100x600 with the 3-row minimum: still no scrollbar")
+    ok(pg.evaluate("[document.documentElement.scrollHeight<=innerHeight, document.documentElement.scrollWidth<=innerWidth, document.getElementById('main').scrollHeight<=document.getElementById('main').clientHeight+0.5]")==[True,True,True], "1100x600 with a very wide left column: still no scrollbar")
+    ok(pg.evaluate("(() => { const t=document.getElementById('transport').getBoundingClientRect(), k=document.getElementById('btnKeys').getBoundingClientRect(); return k.right<=t.right+0.5 && t.right<=(document.getElementById('main').classList.contains('below') ? document.getElementById('tlwrap').getBoundingClientRect().right : document.getElementById('evSplit').getBoundingClientRect().left)+0.5; })()"), "and the Play/volume row is never pushed under the Events column or past the window")
+    pg.screenshot(path=str(SHOTS / "ui_small.png"))
     b.close()
 print("errors:",errs or "none", sum(res),"passed",res.count(False),"failed")
 

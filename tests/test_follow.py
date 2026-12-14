@@ -38,10 +38,58 @@ with sync_playwright() as p:
     ok(pg.is_visible("#btnFollow") and pg.evaluate("document.getElementById('btnFollow').className.includes('top')") , "after you scroll away, a 'Follow video' button appears at the TOP (current event is above): " + pg.inner_text("#btnFollow"))
     bb=pg.locator("#btnFollow").bounding_box(); lb=pg.locator("#mlist2").bounding_box()
     ok(abs((bb["x"]+bb["width"]/2)-(lb["x"]+lb["width"]/2))<3 and bb["y"]-lb["y"]<20, "and it floats centered over the list")
-    pg.evaluate("document.getElementById('mlist2').scrollTop=0"); settle(pg)
-    pg.evaluate("document.getElementById('mlist2').scrollTop=0")
-    pg.click("#btnFollow"); settle(pg); ok(pg.is_hidden("#btnFollow"), "Follow video resumes following")
+    # pointing at the button while the video plays, more than 6 s after the last scroll: the button belongs to the list, so it
+    # stays put (it used to count as leaving the list: hidden, then the pointer was over the list again, shown, and so on)
+    bb=pg.locator("#btnFollow").bounding_box(); pg.mouse.move(bb["x"]+bb["width"]/2, bb["y"]+bb["height"]/2); settle(pg)
+    pg.evaluate("manualUntil = 0; video.muted = true; video.play()")
+    flips=pg.evaluate("""new Promise(res => { const b=document.getElementById('btnFollow'); let last=b.hidden, n=0; const t0=performance.now();
+      (function tick() { if (b.hidden!==last) { n++; last=b.hidden; } if (performance.now()-t0<1500) requestAnimationFrame(tick); else res([n, b.hidden]); })(); })""")
+    ok(flips==[0, False], f"pointing at 'Follow video' while the video plays: it stays shown, no flicker ({flips[0]} changes in 1.5 s)")
+    # a human click: pressed on the words, held a few frames (the label was redrawn every frame, so the pressed word was gone
+    # by the time the button was let go and the browser dropped the click: it only worked when pressed beside the words)
+    pg.evaluate("window.__fol = 0; document.getElementById('btnFollow').addEventListener('click', () => window.__fol++)")
+    tb=pg.locator("#btnFollow .t").bounding_box(); pg.mouse.move(tb["x"]+tb["width"]/2, tb["y"]+tb["height"]/2)
+    pg.mouse.down(); pg.evaluate("new Promise(r => setTimeout(r, 150))"); pg.mouse.up()
+    pg.evaluate("video.pause()"); settle(pg)
+    ok(pg.evaluate("window.__fol") == 1 and pg.is_hidden("#btnFollow"), f"Follow video works when pressed on its words and held like a person does ({pg.evaluate('window.__fol')} clicks)")
+    # before the first event and after the last one the list follows too: to its top / its end, with the button when you
+    # scrolled elsewhere (nothing is highlighted before the first event)
+    LST="(() => { const l=document.getElementById('mlist2'); return [Math.round(l.scrollTop), Math.round(l.scrollHeight-l.clientHeight)]; })()"
+    atTop="document.getElementById('mlist2').scrollTop < 1"
+    atEnd="(() => { const l=document.getElementById('mlist2'); return l.scrollTop + l.clientHeight >= l.scrollHeight - 1; })()"
+    def scrolled(dy):   # scroll the list by hand, then take the pointer off it
+        lb=pg.locator("#mlist2").bounding_box(); pg.mouse.move(lb["x"]+50, lb["y"]+20); pg.mouse.wheel(0, dy); pg.mouse.move(700,300); settle(pg)
+    pg.mouse.move(700,300)
+    first, last, vend = pg.evaluate("[S.shown[0].t, S.shown[S.shown.length-1].t, video.duration - S.cur.video.offset]")
+    pg.evaluate("manualUntil = 0"); seekg(max(0.05, first - 0.5)); until(pg, atTop)
+    ok(now()==[] and pg.evaluate(atTop), f"before the first event ({first:.1f} s) the list follows to its top, nothing highlighted: {pg.evaluate(LST)}")
+    scrolled(400)
+    ok(pg.is_visible("#btnFollow") and "top" in pg.get_attribute("#btnFollow", "class") and "↑" in pg.inner_text("#btnFollow"),
+       f"scrolled away before the first event: '↑ Follow video' at the top ({pg.evaluate(LST)})")
+    pg.click("#btnFollow"); until(pg, atTop); ok(pg.is_hidden("#btnFollow") and now()==[], "and it takes you back to the top (no event is played or highlighted)")
+    ok(vend > last + 0.3, f"(the test video goes on after the last event: {last:.1f} s < {vend:.1f} s)")
+    seekg(min(last + 1, vend - 0.2)); until(pg, atEnd)
+    ok(pg.evaluate(atEnd), f"after the last event the list follows to its end: {pg.evaluate(LST)}")
+    scrolled(-400)
+    ok(pg.is_visible("#btnFollow") and "bottom" in pg.get_attribute("#btnFollow", "class") and "↓" in pg.inner_text("#btnFollow"),
+       f"scrolled away after the last event: '↓ Follow video' at the bottom ({pg.evaluate(LST)})")
+    pg.click("#btnFollow"); until(pg, atEnd); ok(pg.is_hidden("#btnFollow"), "and it takes you to the end of the list")
     pg.screenshot(path=str(SHOTS / "ui_follow.png"))
+    # a short fade at the top / bottom edge while there are more events that way (and none over the scrollbar)
+    pg.mouse.move(700,300)
+    FADE="""(() => { const w=document.getElementById('evwrap'), l=document.getElementById('mlist2'), f=p=>{ const c=getComputedStyle(w,p); return c.opacity==='1' ? Math.round(parseFloat(c.height)) : 0; };
+      return {up: f('::before'), down: f('::after'), gut: getComputedStyle(w,'::after').right, bar: (l.offsetWidth-l.clientWidth)+'px'}; })()"""
+    REST="(() => { const w=document.getElementById('evwrap'); return ['::before','::after'].every(p => ['0','1'].includes(getComputedStyle(w,p).opacity)); })()"   # (the fade comes and goes in 0.15 s)
+    def fades(top):
+        pg.evaluate(f"document.getElementById('mlist2').scrollTo({{top: {top}, behavior: 'instant'}})"); settle(pg); until(pg, REST)
+        return pg.evaluate(FADE)
+    f0=fades(0); fm=fades(60); fe=fades(100000)
+    ok((f0["up"],f0["down"])==(0,8) and (fm["up"],fm["down"])==(8,8) and (fe["up"],fe["down"])==(8,0),
+       f"fades: at the top only below ({f0}), in the middle both ({fm}), at the end only above ({fe}); 8px")
+    ok(f0["gut"]==f0["bar"], f"the fade stops at the scrollbar ({f0['gut']} = the scrollbar's room {f0['bar']})")
+    fades(60); pg.screenshot(path=str(SHOTS / "ui_fades.png"), clip=pg.locator("#evcol").bounding_box())
+    pg.evaluate("document.getElementById('evwrap').style.cssText=''"); pg.click("#tgOthers"); settle(pg); until(pg, REST)
+    fs=pg.evaluate(FADE); ok((fs["up"],fs["down"])==(0,0), f"a list that fits has no fade: {fs}")
     # drag
     pg.click("#tabs [data-tab=clips]")
     b.close()

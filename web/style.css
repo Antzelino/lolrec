@@ -120,18 +120,34 @@ label.chk { color: var(--text); }
 .clipitem img, .clipitem .noimg { width: 96px; height: 54px; object-fit: cover; background: #000; flex: none; }
 
 /* main */
-#main { flex: 1; min-width: 0; height: 100vh; overflow: hidden; padding: 12px 20px 12px; display: flex; flex-direction: column; gap: 8px; }
+#main { flex: 1; min-width: 0; height: 100vh; overflow: hidden; padding: 16px;   /* the same margin on all four sides */ display: flex; flex-direction: column; gap: 8px; }
 #main > * { flex: none; }
 #gameHead { display: flex; gap: 12px; align-items: flex-start; }
 #gameActions { display: flex; gap: 6px; }
-#main > #stage { flex: 1 1 0; min-height: 150px; background: #000; display: flex; justify-content: center; }
+/* top part: the video (with Play/Mute under it) on the left, the Events list as a tall column on the right, like captions.
+   The Events column has one width for the whole app (dragged, remembered); the video takes what is left of the width,
+   and the whole top part takes what is left of the height, so the window never shows a scrollbar */
+#main > #top { flex: 1 1 0; min-height: 0; display: flex; }
+#vidcol { flex: 1 1 0; min-width: min-content; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+#vidcol > * { flex: none; }
+#vidcol > #stage { flex: 1 1 0; min-height: 150px; background: #000; display: flex; justify-content: center; }
+/* tall windows (a portrait screen, a narrow window): beside the video the Events column would squeeze the picture into a
+   strip with black bars above and below, so the list goes under the timeline instead (app.js `pickLayout`: whichever way the
+   video comes out bigger). The video is then exactly as tall as its picture, and Events take all the height that is left */
+#main.below > #top { display: contents; }
+#main.below > #gameHead { order: 0; } #main.below #vidcol { order: 1; } #main.below > #filters { order: 2; }
+#main.below > #tlwrap { order: 3; } #main.below > #clipPanel { order: 4; } #main.below #evcol { order: 5; }
+#main.below #vidcol { flex: 0 1 auto; min-width: 0; }
+#main.below #vidcol > #stage { flex: 0 1 auto; aspect-ratio: var(--ar, 16 / 9); }
+#main.below #evSplit { display: none; }
+#main.below #evcol { flex: 1 0 calc(var(--row-h) * 6 + 34px); min-width: 0; }   /* (34: heading, its line, the frame) */
 #stage video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
 #stage #novideo { flex: 1; align-self: stretch; }
 #novideo { padding: 40px; text-align: center; color: var(--muted); background: var(--panel); border: 1px dashed var(--line); }
 
 /* timeline */
 #tlwrap { background: var(--panel); border: 1px solid var(--line); }
-#tl { padding: 8px 10px 4px; cursor: pointer; touch-action: none; user-select: none; }
+#tl { padding: 10px 10px 4px; cursor: pointer; touch-action: none; user-select: none; }
 #tlin { position: relative; }
 #ruler { position: relative; height: 22px; border-bottom: 1px solid var(--line); overflow: hidden; }
 #ruler .tk { position: absolute; bottom: 0; width: 1px; height: 6px; background: #4a4a52; }
@@ -157,7 +173,7 @@ label.chk { color: var(--text); }
 #ovwin { position: absolute; top: 0; bottom: 0; border: 1px solid var(--accent); background: rgba(200,170,110,.12); }
 #ovclip { position: absolute; top: 0; bottom: 0; background: rgba(200,170,110,.35); }
 #ovplay { position: absolute; top: 0; bottom: 0; width: 1px; background: #fff; }
-.tlfoot { display: flex; gap: 6px; align-items: center; padding: 6px 10px; }
+.tlfoot { display: flex; gap: 6px; align-items: center; padding: 6px 10px 10px; }   /* the box keeps 10px on every side */
 #clock { color: var(--muted); font-size: 12px; }
 
 /* clip panel */
@@ -170,22 +186,35 @@ label.chk { color: var(--text); }
 /* event list */
 .sectionhead { display: flex; gap: 8px; align-items: baseline; font-weight: 600; margin-top: 4px; }
 :root { --row-h: 30px; }
-.mrow { display: flex; gap: 10px; align-items: center; height: var(--row-h); padding: 0 8px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.mrow { position: relative; display: flex; gap: 10px; align-items: center; height: var(--row-h); padding: 0 8px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .mrow:hover { background: var(--panel2); }
 .mrow .sw { width: 8px; height: 8px; flex: none; }
 .mrow .mt { color: var(--muted); width: 48px; font-family: var(--mono); }
-.mrow .tier { margin-left: auto; color: var(--accent); font-weight: 600; }
-.mrow .cut { visibility: hidden; margin-left: 6px; }
+.mrow > * { flex: none; }
+/* the text runs to the right edge and is cut off with "..." only there (the whole text is the row's tooltip); the Clip
+   button floats over its end, with a strip of the row's colour so the text stops short of the button's frame */
+.mrow .lb { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mrow .cut { visibility: hidden; position: absolute; right: 8px; top: 0; bottom: 0; margin: auto 0; --gap: 1px; box-shadow: calc(var(--gap) * -1) 0 0 var(--panel2); }   /* --gap: how far the text stops before the button (owner's choice, Dec 2026: 1px, after comparing 1-5 and 8) */
 .mrow:hover .cut, .mrow.now .cut { visibility: visible; }
 .mrow.now { background: var(--panel2); box-shadow: inset 3px 0 var(--accent); }
 .mrow.now .mt { color: var(--text); }
-#main > #evwrap { flex: 0 1 var(--ev-h, 230px); min-height: calc(var(--row-h) * 3 + 1px); position: relative; display: flex; flex-direction: column; }
-#mlist2 { position: relative; flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--line); }
+/* a framed box like the timeline's: its edges line up with the video's top, the Play row's bottom and the timeline's right edge */
+#evcol { flex: 0 1 var(--ev-w, 360px); min-width: var(--ev-min, 240px); min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); }
+#evcol > .sectionhead { flex: none; margin: 0; padding: 6px 8px; line-height: 18px; border-bottom: 1px solid var(--line); }
+#mlist2 > .mrow:last-child { border-bottom: 0; }   /* (the box's own border is under it) */
+#evwrap { flex: 1 1 0; min-height: 0; position: relative; display: flex; flex-direction: column; }
+/* a short fade at the top / bottom edge of the list while there are more events that way (app.js updateFades: .up / .down);
+   not over the scrollbar (--gut), under the Follow video button */
+#evwrap::before, #evwrap::after { content: ""; position: absolute; left: 0; right: var(--gut, 0px); height: 8px; z-index: 4;
+  pointer-events: none; opacity: 0; transition: opacity .15s; }
+#evwrap::before { top: 0; background: linear-gradient(rgba(255,255,255,.07), transparent); }   /* lighter than the list (the owner's choice) */
+#evwrap::after { bottom: 0; background: linear-gradient(transparent, rgba(255,255,255,.07)); }
+#evwrap.up::before, #evwrap.down::after { opacity: 1; }
+#mlist2 { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
 #btnFollow { position: absolute; left: 50%; transform: translateX(-50%); z-index: 5; background: var(--accent); color: #17140d; border-color: var(--accent); font-weight: 600; box-shadow: 0 2px 10px rgba(0,0,0,.6); }
 #btnFollow:hover { filter: brightness(1.08); }
 #btnFollow.top { top: 8px; } #btnFollow.bottom { bottom: 8px; }
 .clipitem[draggable=true] { cursor: grab; }
-.mrow .tier + .cut, .mrow .grow + .cut { margin-left: 8px; }
 
 /* dialogs */
 dialog { background: var(--panel); color: var(--text); border: 1px solid #55555e; padding: 0; width: min(760px, 94vw); }
@@ -331,8 +360,9 @@ input[type=checkbox] { accent-color: var(--accent); }
 #sideSplit::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 1px; background: transparent; }
 #sideSplit:hover::after, #sideSplit.drag::after, .kbd #sideSplit:focus-visible::after { background: var(--accent); width: 2px; left: 2px; }
 #sideSplit:focus { outline: none; }
-#evSplit { flex: none; height: 12px; margin: -5px 0 -7px; position: relative; z-index: 4; cursor: row-resize; touch-action: none; }
-#evSplit::after { content: ""; position: absolute; left: 50%; top: 5px; width: 56px; height: 3px; margin-left: -28px; border-radius: 2px; background: #3a3a42; }
+/* between the video and Events: the gap itself is the handle, with a small grip in its middle */
+#evSplit { flex: none; width: 14px; position: relative; z-index: 4; cursor: col-resize; touch-action: none; }
+#evSplit::after { content: ""; position: absolute; top: 50%; left: 5px; width: 4px; height: 56px; margin-top: -28px; border-radius: 2px; background: #3a3a42; }
 #evSplit:hover::after, #evSplit.drag::after, .kbd #evSplit:focus-visible::after { background: var(--accent); }
 #evSplit:focus { outline: none; }
 body.dragging, body.dragging * { user-select: none !important; }
@@ -341,7 +371,7 @@ body.dragging.dy, body.dragging.dy * { cursor: row-resize !important; }
 
 /* short windows: let the two flexible panes get smaller, so there is still never a scrollbar */
 @media (max-height: 700px) {
-  #main > #stage { min-height: 64px; }
+  #vidcol > #stage { min-height: 64px; }
 }
 
 /* used only to measure how wide the left column has to be for nothing to be cut off */

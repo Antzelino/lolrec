@@ -76,7 +76,7 @@ SUITES = {
     "resize": Suite("browser"),               # resizable panes
     "volume": Suite("browser"),               # volume controls under stress + mouse wheel
     "follow": Suite("browser"),               # live highlight of the current event
-    "leftcol": Suite("browser"),              # left column minimum width, filter order, 3-row events minimum
+    "leftcol": Suite("browser"),              # left column minimum width, filter order, events column minimum
     "layout": Suite("browser"),               # window fit, controls under the video, volume slider
     "clips": Suite("browser"),                  # clip export: range, quality, frame accuracy, size target, Clips tab
     "clips2": Suite("browser"),               # delete clips from the list

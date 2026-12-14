@@ -141,8 +141,21 @@ every point is answered (fixed, or explained why not).
   (`--force-device-scale-factor`, same pixels as Ctrl +); Playwright's `device_scale_factor` places text differently and has
   passed buttons that were a pixel off. No hover on filter toggles or History/Clips
   tabs, no pressed look; disabled buttons never react to hover; Delete turns red only on hover, except in the confirm box.
-- Left column and Events list are resizable; the left column's minimum is *measured* from its widest row; the window must never
-  show a scrollbar (video takes the leftover height). Events minimum = exactly 3 rows (`--row-h`).
+- Layout of the main area: a top part with the video (Play/Mute row under it) on the left and Events as a tall column on the
+  right; below it, across the whole width, the Show filters, the timeline and the clip panel. Left column and Events column are
+  resizable (widths in the viewer's prefs, one Events width for the whole app); both minimums are *measured* (the left column from
+  its widest row; Events from a stand-in row: square, time, icons, the start of the text, a whole Clip button - `measureEv` in
+  app.js); the video takes what is left of the width (never under 320px while Events can give way) and the top part what is left
+  of the height; the window must never show a scrollbar. A row's text runs to the right edge and only there is cut with "..." (full text = tooltip); the Clip button (on hover / the highlighted row) floats over the end of the text, and there is always room for all of it.
+  No gold multikill number in the Events list (the text says it); the timeline markers keep it.
+  Events is a framed box like the timeline's (panel colour, border, heading inside) whose edges line up with the video's top,
+  the Play row's bottom and the timeline's right edge (`test_layout.py` checks it, and how many rows show). Its starting width
+  fits a one-victim row; a Penta Kill row may end in "..." there - the owner's choice (Dec 2026), keep it.
+  Tall windows (the owner has a 1440x2560 portrait screen; narrow windows): `pickLayout` in app.js puts Events under the timeline
+  instead (`#main.below`: `#top` becomes `display: contents`, CSS `order`), the video exactly as tall as its picture (`--ar` =
+  the video's shape) and Events take the rest (at least 6 rows, no handle). It picks whichever way the video is bigger (beside
+  wins up to 10%), from the window, left column, timeline and video shape only - never the dragged Events width or the clip
+  panel, so the list does not jump while the user does something.
 - Event rows always read: killer icon, arrow, victim icon(s), then text ("You killed Ahri", "Zed killed you", "Kai'Sa: Penta Kill").
 - Removed on purpose (do not bring back unasked): Keep, Moments tab, "multikills at least" filter, Download/Drag buttons,
   the Settings "Recording" section (always records from the loading screen; always records every game mode),

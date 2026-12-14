@@ -135,7 +135,7 @@ else's kills and multikills. *Kills* and *Multikills* are one split button; each
 
 **Settings > Startup**: *Start with Windows* (the same switch as in the tray menu).
 
-**Layout**: the video, controls, timeline and Events list always fit the window with no page scrolling; the video and the Events list share the leftover height. Lists that scroll (Events, History, Clips) use a thin dark scrollbar that matches the page.
+**Layout**: the video with its controls on the left and the Events list as a tall column on its right; under both, across the whole width, the filters, the timeline and the clip panel. In a tall window (for example on a screen turned upright) a column beside the video would leave it a narrow strip with black bars above and below, so there the Events list moves under the timeline by itself: the video then uses the whole width, exactly as tall as its picture, and the list takes all the height that is left. lolrec picks whichever way shows the video bigger (beside wins when it is close, since it shows more events). Everything always fits the window with no page scrolling; the video takes whatever room is left. Lists that scroll (Events, History, Clips) use a thin dark scrollbar that matches the page.
 
 **It behaves like an app**: no browser right-click menu, no pop-up over selected text, and no browser shortcuts (print, save, find, back
 and so on). You can still select and copy text (Ctrl+C), paste, zoom (Ctrl and +, -, 0 or the mouse wheel) and reload (F5).
@@ -143,12 +143,12 @@ and so on). You can still select and copy text (Ctrl+C), paste, zoom (Ctrl and +
 **Player**: there are no browser controls on the video. Click the video (or press Space) to play/pause, use the Play (▶/❚❚), Mute (speaker) and
 volume controls directly under the video (`M` mutes, `F` is fullscreen). The volume only affects this viewer, never exported clips. The speaker button shows the current sound: waves = sound on, an X = muted or volume 0; click it (or press `M`) to switch. Unmuting after turning the volume down to 0 brings back the volume you had before. Hover the volume slider (it lights up) and use the mouse wheel to change the volume in 5% steps.
 
-**Events list** (under the timeline) works like YouTube's captions: the event the video has reached is highlighted and the list
-scrolls to keep it centered. It stops scrolling while your mouse is over the list, and if you scroll it by hand a *Follow video*
+**Events list** (to the right of the video, or under the timeline in a tall window) works like YouTube's captions: the event the video has reached is highlighted and the list
+scrolls to keep it centered (before the first event it stays at the top, after the last one at the end). It stops scrolling while your mouse is over the list, and if you scroll it by hand a *Follow video*
 button floats at the top or bottom edge of the list (whichever side the video is on); it also resumes by itself after a few seconds. The highlighted row always shows its **Clip** button, and
 pressing `C` clips the highlighted event without touching the mouse. Clicking an event highlights it right away while the
 3-second lead-in plays. Every event reads the same way: the champion who did it, an arrow, then who/what it was done to (one
-icon, or several for a multikill). Your own events read "You killed Ahri", "Zed killed you" and "Kai'Sa: Triple Kill".
+icon, or several for a multikill). Your own events read "You killed Ahri", "Zed killed you" and "Kai'Sa: Triple Kill". When the column is too narrow for a row, its text is cut off with "..."; point at the row to read all of it. A thin light fade at the top or bottom edge of the list means there are more events that way.
 
 **Keys**: `N` / `P` next / previous marker (`P` before the first marker goes to the start, `N` after the last goes to the end),
 `,` and `.` step one frame, `I` / `O` set clip start / end, `C` clips the highlighted event, arrows skip 5 s, Space
@@ -156,8 +156,10 @@ plays/pauses, `M` mutes, `F` is fullscreen. You don't have to remember them: the
 player controls (or the `?` key, which also closes the list) shows them all, with what the mouse does on the timeline.
 
 **Resizing**: drag the thin bar between the left column (History / Clips) and the main area to make the column wider or narrower
-(double-click resets it). It can't get narrower than the width where its widest row still fits completely, so nothing is cut off and there is no sideways scrollbar. Drag the small handle above *Events* to make the list taller or shorter (never shorter than three rows); the video always takes the
-remaining height, so the window never gets a scrollbar. Both sizes are remembered in this browser.
+(double-click resets it). It can't get narrower than the width where its widest row still fits completely, so nothing is cut off and there is no sideways scrollbar. Drag the small handle between the video and *Events* to make the list wider or narrower (double-click resets it; when the list is under the timeline there is no handle, it simply fills the rest). It starts
+wide enough for a typical row, and even at its narrowest each row shows its time, icons, the start of its text and a whole *Clip*
+button; the video always takes the remaining width, so the window never gets a scrollbar. Both widths are remembered, also after
+lolrec or the PC restarts.
 
 **Clips**: press **Clip** on any event (or press `I`/`O` while watching) to set a range. Drag its gold edges on the timeline
 or type exact times. Choose a quality - *Balanced* (about the size of that stretch of the recording, often less), *Best* (at most about a quarter

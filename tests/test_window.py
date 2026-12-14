@@ -136,7 +136,10 @@ def app_part():
     w = wait(lambda: [x for x in tree_windows() if x[1] == winsys.PAGE_TITLE], 25, "the window")
     ok(w, f"the window appears and is called exactly {winsys.PAGE_TITLE!r}: {tree_windows()}")
     if w:
-        kept = json.loads(pf.read_text(encoding="utf-8")).get("edge_quick_search", {}).get("show_mini_menu")
+        def prefs():   # (Edge rewrites this file now and then while it runs: a read at that moment is refused, so try again)
+            try: return [json.loads(pf.read_text(encoding="utf-8"))]
+            except (PermissionError, ValueError): return None
+        kept = (wait(prefs, 10, "Edge's settings file") or [{}])[0].get("edge_quick_search", {}).get("show_mini_menu")
         ok(kept is False, f"the real window starts with the setting in place ({kept})")
         user32.PostMessageW(w[0][0], 0x0010, 0, 0)       # WM_CLOSE: what the X button does
         gone = wait(lambda: not browser_pids(), 20, "exit")
@@ -167,7 +170,14 @@ def app_part():
 
 
 if "app" in PARTS:
-    desk.run(app_part)
+    try:
+        desk.run(app_part)
+    finally:   # a crash in the middle must not leave the test's Edge running (it would keep the test folder locked)
+        for pid in browser_pids():
+            try:
+                psutil.Process(pid).kill()
+            except psutil.Error:
+                pass
 
 if "dialog" in PARTS:
     # "Browse..." in Settings: Windows' real folder window. It opens on the test folder, and its buttons are pressed for it

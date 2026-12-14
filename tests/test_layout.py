@@ -6,6 +6,9 @@ FFMPEG = ffmpeg()
 from playwright.sync_api import sync_playwright
 from web import settle, watch
 res=[]
+MARGINS="""(() => { const r=s=>document.querySelector(s).getBoundingClientRect(), t=r('#tlwrap'), e=r('#evcol');
+  return {top: Math.round(r('#gameHead').top), left: Math.round(t.left-r('#side').right), right: Math.round(innerWidth-Math.max(t.right,e.right)),
+          bottom: Math.round(innerHeight-Math.max(t.bottom,e.bottom))}; })()"""
 def ok(c,m): res.append(c); print(("PASS " if c else "FAIL ")+m)
 with sync_playwright() as p:
     b=p.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
@@ -17,8 +20,20 @@ with sync_playwright() as p:
         ok(m["scroll"]<=0 and m["evBottom"]<=m["win"]+0.5, f"{W}x{H}: nothing goes past the window (main overflow {m['scroll']}, events bottom {m['evBottom']:.0f}/{m['win']})")
         ok(m["evH"]>=100 and m["stageH"]>=150, f"{W}x{H}: video {m['stageH']:.0f}px high, events {m['evH']:.0f}px high")
         ok(abs(m["trTop"]-m["stageBottom"])<12 and m["trBottom"]<=m["fTop"], f"{W}x{H}: Play/Mute/volume sit directly under the video")
+        # the Events box beside the video: edges lined up with the video's top, the Play row's bottom and the timeline's right
+        # edge, and many events visible at once (that was the point of moving it there)
+        e=pg.evaluate("""(() => { const r=s=>document.querySelector(s).getBoundingClientRect(), c=getComputedStyle(document.getElementById('evcol'));
+          return {top: r('#evcol').top-r('#stage').top, bottom: r('#evcol').bottom-r('#transport').bottom, right: r('#evcol').right-r('#tlwrap').right,
+                  framed: c.borderTopWidth==='1px' && c.backgroundColor!=='rgba(0, 0, 0, 0)', rows: Math.floor(document.getElementById('mlist2').clientHeight/30)}; })()""")
+        ok(max(abs(e["top"]),abs(e["bottom"]),abs(e["right"]))<0.5 and e["framed"], f"{W}x{H}: Events is a framed box lined up with the video and the timeline ({e})")
+        ok(e["rows"]>=(14 if H>=1000 else 7), f"{W}x{H}: {e['rows']} events visible at once")
+        g=pg.evaluate(MARGINS); ok(set(g.values())=={16}, f"{W}x{H}: the same 16px margin around the main area on all four sides (left = from the left column): {g}")
         pg.close()
     pg=watch(b.new_page(viewport={"width":1500,"height":1000})); pg.goto(BASE + "/"); pg.wait_for_function("document.getElementById('video').readyState>=1"); settle(pg)
+    corner = pg.evaluate("""(() => { const w=document.getElementById('tlwrap').getBoundingClientRect(), q=s=>document.querySelector(s).getBoundingClientRect(), f=q('#zfit'), o=q('#overview'), r=q('#ruler');
+      return {rulerTop: r.top-w.top-1, rulerLeft: r.left-w.left-1, overviewLeft: o.left-w.left-1, overviewRight: w.right-1-o.right, fitRight: w.right-1-f.right, fitBottom: w.bottom-1-f.bottom}; })()""")
+    ok(set(corner.values())=={10}, f"the timeline box keeps 10px on every side (top, left, right, bottom): {corner}")
+    pg.screenshot(path=str(SHOTS / "layout_timeline_box.png"), clip=pg.locator("#tlwrap").bounding_box())
     w1=pg.evaluate("document.getElementById('btnMute').getBoundingClientRect().width"); x1=pg.evaluate("document.getElementById('vol').getBoundingClientRect().left")
     pg.click("#btnMute"); settle(pg)
     w2=pg.evaluate("document.getElementById('btnMute').getBoundingClientRect().width"); x2=pg.evaluate("document.getElementById('vol').getBoundingClientRect().left")
