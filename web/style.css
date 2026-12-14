@@ -93,6 +93,15 @@ label.chk { color: var(--text); }
 #tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
 .panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .list { flex: 1; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; min-height: 0; }
+/* the scrolling lists (History, Clips, Events): a short fade at the top / bottom edge while there are more rows that way
+   (app.js updateFades: .up / .down on the list's wrapper); not over the scrollbar (--gut) */
+.fades { position: relative; }
+.fades::before, .fades::after { content: ""; position: absolute; left: 0; right: var(--gut, 0px); height: 8px; z-index: 4;
+  pointer-events: none; opacity: 0; transition: opacity .15s; }
+.fades::before { top: 0; background: linear-gradient(rgba(255,255,255,.07), transparent); }   /* lighter than the list (the owner's choice) */
+.fades::after { bottom: 0; background: linear-gradient(transparent, rgba(255,255,255,.07)); }
+.fades.up::before, .fades.down::after { opacity: 1; }
+.panel.fades::after { bottom: 1px; }   /* (the sidebar footer's line lies over the list's last pixel) */
 .filters { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 #sidefoot { border-top: 1px solid var(--line); padding: 12px 12px 16px; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end;
             margin-top: -1px; position: relative; z-index: 1; }   /* 16px: its bottom lines up with the main area's */
@@ -216,13 +225,6 @@ label.chk { color: var(--text); }
 #evcol > .sectionhead { flex: none; margin: 0; padding: 6px 10px; line-height: 18px; border-bottom: 1px solid var(--line); }
 #evwrap.full .mrow:last-child { border-bottom: 0; }   /* (rows that reach the box's bottom: its own border is under them) */
 #evwrap { flex: 1 1 0; min-height: 0; position: relative; display: flex; flex-direction: column; }
-/* a short fade at the top / bottom edge of the list while there are more events that way (app.js updateFades: .up / .down);
-   not over the scrollbar (--gut), under the Follow video button */
-#evwrap::before, #evwrap::after { content: ""; position: absolute; left: 0; right: var(--gut, 0px); height: 8px; z-index: 4;
-  pointer-events: none; opacity: 0; transition: opacity .15s; }
-#evwrap::before { top: 0; background: linear-gradient(rgba(255,255,255,.07), transparent); }   /* lighter than the list (the owner's choice) */
-#evwrap::after { bottom: 0; background: linear-gradient(transparent, rgba(255,255,255,.07)); }
-#evwrap.up::before, #evwrap.down::after { opacity: 1; }
 #mlist2 { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; }
 #btnFollow { position: absolute; left: 50%; transform: translateX(-50%); z-index: 5; background: var(--accent); color: #17140d; border-color: var(--accent); font-weight: 600; box-shadow: 0 2px 10px rgba(0,0,0,.6); }
 #btnFollow:hover { filter: brightness(1.08); }

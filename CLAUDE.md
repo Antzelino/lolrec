@@ -160,6 +160,7 @@ every point is answered (fixed, or explained why not).
   its widest row; Events from a stand-in row: square, time, icons, the start of the text, a whole Clip button - `measureEv` in
   app.js); the video takes what is left of the width (never under 320px while Events can give way) and the top part what is left
   of the height; the window must never show a scrollbar. A row's text runs to the right edge and only there is cut with "..." (full text = tooltip); the Clip button (on hover / the highlighted row) floats over the end of the text, and there is always room for all of it.
+  The three scrolling lists (History, Clips, Events) fade at an edge with more rows beyond it (`.fades`, `updateFades`).
   No gold multikill number in the Events list (the text says it); the timeline markers keep it.
   Events is a framed box like the timeline's (panel colour, border, heading inside) whose edges line up with the video's top,
   the Play row's bottom and the timeline's right edge (`test_layout.py` checks it, and how many rows show). Its starting width

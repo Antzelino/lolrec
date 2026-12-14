@@ -90,8 +90,25 @@ with sync_playwright() as p:
     fades(60); pg.screenshot(path=str(SHOTS / "ui_fades.png"), clip=pg.locator("#evcol").bounding_box())
     pg.evaluate("document.getElementById('evwrap').style.cssText=''"); pg.click("#tgOthers"); settle(pg); until(pg, REST)
     fs=pg.evaluate(FADE); ok((fs["up"],fs["down"])==(0,0), f"a list that fits has no fade: {fs}")
-    # drag
-    pg.click("#tabs [data-tab=clips]")
+    # the same fade in the History and Clips lists (the panel squeezed so that even a single row has to scroll)
+    for tab, panel, lst in (("games","p-games","glist"), ("clips","p-clips","clist")):
+        pg.click(f"#tabs [data-tab={tab}]"); pg.mouse.move(700,300)
+        pg.wait_for_function(f"document.querySelector('#{lst} .item')")
+        def side(top=None):
+            if top is not None: pg.evaluate(f"document.getElementById('{lst}').scrollTo({{top: {top}, behavior: 'instant'}})")
+            settle(pg); until(pg, REST.replace("evwrap", panel))
+            return pg.evaluate(FADE.replace("evwrap", panel).replace("mlist2", lst))
+        pg.evaluate(f"document.getElementById('{panel}').style.cssText='flex:none;height:24px'")
+        f0=side(0); fm=side(6); fe=side(100000)
+        ok((f0["up"],f0["down"])==(0,8) and (fm["up"],fm["down"])==(8,8) and (fe["up"],fe["down"])==(8,0),
+           f"{tab}: the same fades as Events ({f0}, {fm}, {fe})")
+        ok(f0["gut"]==f0["bar"], f"{tab}: the fade stops at the scrollbar ({f0['gut']} = {f0['bar']})")
+        pg.evaluate(f"document.getElementById('{panel}').style.cssText=''")
+        pg.evaluate(f"(() => {{ const l=document.getElementById('{lst}'), r=l.firstElementChild; for (let i=0;i<20;i++) l.appendChild(r.cloneNode(true)); }})()")
+        f=side(30); ok((f["up"],f["down"])==(8,8), f"{tab}: a list filled anew gets its fade by itself ({f})")
+        pg.screenshot(path=str(SHOTS / f"ui_fades_{tab}.png"), clip=pg.locator("#side").bounding_box())
+        pg.evaluate(f"document.getElementById('{lst}').replaceChildren(document.getElementById('{lst}').firstElementChild)")
+        f=side(0); ok((f["up"],f["down"])==(0,0), f"{tab}: a list that fits has no fade ({f})")
     b.close()
 print("errors:",errs or "none", sum(res),"passed",res.count(False),"failed")
 

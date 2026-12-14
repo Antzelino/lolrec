@@ -371,7 +371,6 @@ function renderList() {
     <span class="lb">${esc(m.label)}</span>
     ${S.cur.video ? '<button class="btn sm cut" data-cut title="Make a clip around this"><span class="t">Clip</span></button>' : ""}</div>`).join("");
   S.activeIdx = -2; S.needsCenter = true;
-  updateFades();
 }
 
 /* ------------------------------------------------ "now playing" event, like live captions
@@ -427,16 +426,23 @@ function updateFollowBtn() {
     btn.dataset.side = side; btn.className = "btn " + side; btn.innerHTML = label((above ? "\u2191 " : "\u2193 ") + "Follow video");
   }
 }
-// a short fade at the list's top / bottom edge while there are more events that way
-function updateFades() {
-  const w = $("#evwrap"), t = evList.scrollTop;
+// a short fade at a list's top / bottom edge while there are more rows that way (History, Clips, Events)
+function updateFades(list) {
+  const w = list.parentElement, t = list.scrollTop;
   w.classList.toggle("up", t > 1);
-  w.classList.toggle("down", t + evList.clientHeight < evList.scrollHeight - 1);
-  w.style.setProperty("--gut", (evList.offsetWidth - evList.clientWidth) + "px");
-  const last = evList.lastElementChild;
-  w.classList.toggle("full", !!last && last.offsetTop + last.offsetHeight >= evList.clientHeight);
+  w.classList.toggle("down", t + list.clientHeight < list.scrollHeight - 1);
+  w.style.setProperty("--gut", (list.offsetWidth - list.clientWidth) + "px");
+  const last = list.lastElementChild;
+  w.classList.toggle("full", !!last && last.offsetTop + last.offsetHeight >= list.clientHeight);
 }
-evList.addEventListener("scroll", () => { updateFollowBtn(); updateFades(); }, {passive: true});
+// looked at again whenever a list is scrolled, resized (or shown) or filled anew
+for (const list of [evList, $("#glist"), $("#clist")]) {
+  const update = () => updateFades(list);
+  list.addEventListener("scroll", update, {passive: true});
+  new ResizeObserver(update).observe(list);
+  new MutationObserver(update).observe(list, {childList: true});
+}
+evList.addEventListener("scroll", () => updateFollowBtn(), {passive: true});
 // "over the list" includes the Follow video button floating on it: counted on the list alone, pointing at the button was
 // leaving the list, so (more than 6 s after a scroll, video playing) the button hid, the pointer was over the list again,
 // the button came back, and so on - a fast flicker
@@ -1407,7 +1413,7 @@ $("#evSplit").addEventListener("keydown", e => {
 let tlSoon = 0; function renderTimelineSoon() { cancelAnimationFrame(tlSoon); tlSoon = requestAnimationFrame(() => S.cur && renderTimeline()); }
 // the timeline is as wide as the main area, so redraw when that changes; keep the highlighted event centered when the list is resized
 new ResizeObserver(() => renderTimelineSoon()).observe($("#tlwrap"));
-new ResizeObserver(() => { if (canFollow()) centerActive(false); updateFollowBtn(); updateFades(); }).observe(evList);
+new ResizeObserver(() => { if (canFollow()) centerActive(false); updateFollowBtn(); }).observe(evList);
 window.addEventListener("resize", () => { setSideW(prefs.sideW, false); measureEv(); });   // (also a zoom change)
 /* Where the Events list goes: beside the video (a tall column, the usual case on a wide screen) or under the timeline
    (a tall window, e.g. a portrait screen, where a column beside the video would squeeze the picture into a strip with black
