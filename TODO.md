@@ -35,9 +35,10 @@ Things agreed on but not done yet.
   product's name, website address or social media accounts, so "lolrec" has to go before the first public release. Renaming
   later is expensive: the name is built into every user's PC.
   - Check the new name is free: GitHub, a website address, the social networks, and a quick trademark search.
-  - Where "lolrec" is today: the exe and window title, the tray, the data folder `%LOCALAPPDATA%\lolrec`, the start-up entry
-    (`RUN_VALUE` in `winsys.py`), the default games folder `Videos\lolrec`, the README and docs, the GitHub repo
-    (GitHub forwards the old address), the code (`lolrec/` package; this can stay internal) and the icon.
+  - Rename the GitHub repo and the whole project, the inside too, not only what users see. Where "lolrec" is today: the exe
+    and window title, the tray, the data folder `%LOCALAPPDATA%\lolrec`, the start-up entry (`RUN_VALUE` in `winsys.py`), the
+    default games folder `Videos\lolrec`, the README and docs, the GitHub repo (GitHub forwards the old address), the code
+    (the `lolrec/` package, `LOLREC_*` variables, `.bat` files, the project folder) and the icon.
   - For people who already use it (the owner): on first start the new version moves the data folder to its new name, replaces
     the start-up entry, and leaves the games folder where it is.
 

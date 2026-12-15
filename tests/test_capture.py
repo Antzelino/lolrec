@@ -392,9 +392,73 @@ if "sound" in PARTS:
     ok(cap4._sound is not None and cap4._sound.garbled == 0,
        f"no piece of real sound is taken for noise: {cap4._sound.garbled if cap4._sound else '?'} replaced")
 
+    # Windows' capture of one program breaks up after a while, so it is opened anew every 20 seconds: here all the time, with
+    # Windows taking a quarter of a second over each new one. The tone must stay whole and as long as it was
+    from lolrec import procaudio
+
+    def tone_in(video):
+        raw = subprocess.run([full_ffmpeg(), "-v", "error", "-i", str(video), "-map", "0:a", "-ac", "1", "-ar", "48000",
+                              "-f", "f32le", "-"], capture_output=True).stdout
+        pcm = struct.unpack("<%df" % (len(raw) // 4), raw)
+        loud = [i for i, x in enumerate(pcm) if abs(x) > AMP / 4]
+        inside = pcm[loud[0] + 2400:loud[-1] - 2400] if loud else ()      # (50 ms in from each end)
+        silent = sum(1 for i in range(0, len(inside) - 240, 240) if max(abs(x) for x in inside[i:i + 240]) < AMP / 20)
+        return (loud[-1] - loud[0]) / 48000 if loud else 0.0, silent
+
+    def record_tone(folder):
+        w = Window(3)
+        cap = w.record(folder)
+        w.pump(0.4)
+        player = threading.Thread(target=lambda: winsound.PlaySound(wave440, winsound.SND_MEMORY), daemon=True)
+        player.start()
+        w.pump(1.8)
+        player.join(10)
+        out = cap.stop()
+        w.close()
+        return cap, out
+
+    said = []
+    real_log, capture.log = capture.log, lambda m: (said.append(m), real_log(m))
+    real_activate = procaudio.ProcessSound._activate
+
+    def slow_activate(self, meanwhile=None):       # Windows taking its time: the old capture must record until it is done
+        asked = time.monotonic()
+        client = real_activate(self, meanwhile)
+        while meanwhile and time.monotonic() - asked < 0.25:
+            meanwhile()
+            time.sleep(0.005)
+        return client
+
+    procaudio.ProcessSound.renew_after, procaudio.ProcessSound._activate = 0.3, slow_activate
+    cap7, out7 = record_tone("rec7")
+    procaudio.ProcessSound.renew_after, procaudio.ProcessSound._activate = procaudio.RENEW_AFTER, real_activate
+    length, silent = tone_in(out7)
+    renewals = cap7._sound.renewals if cap7._sound else 0
+    ok(renewals >= 2 and silent <= 2 and abs(length - TONE) < 0.15,
+       f"opening the capture anew {renewals} times: the tone stays whole ({silent} silent 5 ms stretches) and {length:.2f} s "
+       f"long (played {TONE}); {cap7._mender.mended} gaps smoothed over")
+
+    # should it break up all the same (here every ninth 10 ms piece is lost), it is mended and opened anew at once
+    real_start = procaudio.ProcessSound.start
+
+    def lossy_start(self, on_data, timeout=10.0):
+        count = [0]
+
+        def lossy(chunk):
+            count[0] += 1
+            on_data(bytes(len(chunk)) if count[0] % 9 == 0 else chunk)
+        return real_start(self, lossy, timeout)
+
+    procaudio.ProcessSound.start, capture.BREAKUP_SECONDS = lossy_start, 0.6
+    cap8, out8 = record_tone("rec8")
+    procaudio.ProcessSound.start, capture.BREAKUP_SECONDS, capture.log = real_start, 5.0, real_log
+    length, silent = tone_in(out8)
+    ok(silent <= 2 and abs(length - TONE) < 0.15 and cap8._mender.mended >= 5 and any("breaking up" in m for m in said),
+       f"lost pieces are smoothed over ({cap8._mender.mended} gaps, {silent} silent 5 ms stretches, {length:.2f} s of tone) "
+       "and the capture is opened anew")
+
     # pieces that are not sound (seen in real games: 10 ms of full-scale noise) are caught, real sound never is - even
     # sound louder than full scale (float keeps it; the player limits it)
-    from lolrec import procaudio
     def floats(xs): return struct.pack("<%df" % len(xs), *xs)
     wave = [math.sin(i / 7) for i in range(960)]
     ok(not procaudio._garbled(floats([x * 0.001 for x in wave])) and not procaudio._garbled(floats([x * 3.9 for x in wave]))

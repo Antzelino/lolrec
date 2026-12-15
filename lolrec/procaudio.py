@@ -6,11 +6,10 @@ and newer). Only ctypes - there is no ready-made Python package for it, so the f
                          # 32-bit float stereo 48000 Hz, only while the program plays something (Windows sends nothing
     s.stop()             # in silence)
 
-Float, not 16-bit: it is what Windows mixes in, so nothing is converted and loud moments are not clipped. And in every
-lolrec game recorded as 16-bit (Dec 2026, ARAM Mayhem around game minute 6) Windows now and then handed over a 10 ms
-piece that was not sound but full-scale noise (a "tsk"; the OBS recordings of the same moments are clean) - most likely the
-game's float data not converted. A piece with values no sound can have (beyond +-GARBLED_LIMIT) is replaced with silence
-and counted (.garbled), as is every piece Windows marks as a gap or a clock error (.flagged).
+Float, not 16-bit: it is what Windows mixes in, so nothing is converted and loud moments are not clipped. (The full-scale
+noise that 16-bit recordings had now and then was the breaking up described at RENEW_AFTER, which opening the capture anew
+prevents.) A piece with values no sound can have (beyond +-GARBLED_LIMIT) is replaced with silence and counted (.garbled),
+as is every piece Windows marks as a gap or a clock error (.flagged).
 
 The steps (all of them are COM interfaces, called through their function tables):
   ActivateAudioInterfaceAsync("VAD\\Process_Loopback", target = this program)  ->  an IAudioClient
@@ -25,11 +24,20 @@ import sys
 import time
 import threading
 import uuid
-from ctypes import POINTER, byref, c_long, c_uint32, c_ulong, c_ushort, c_void_p, wintypes
+from collections import deque
+from ctypes import POINTER, byref, c_long, c_uint32, c_ulong, c_ulonglong, c_ushort, c_void_p, wintypes
 
 RATE, CHANNELS, BYTES_PER_FRAME = 48000, 2, 8      # float32 stereo
+# Windows' capture of one program runs on the PC's clock, the program's sound on the clock of the device it plays through,
+# and the two are never quite the same. Once they have drifted apart by the capture's slack (~30 ms), it loses pieces and
+# repeats old ones, and stays 200 ms behind (found Dec 2026 with a test tone: after 6 minutes on a headset whose clock is 105
+# parts in a million off; OBS, recording the whole headset, never does this). Neither reading later nor another buffer size
+# helps. A new capture has all its slack again, so it is opened anew long before any device could get there: every 20 s, a
+# device would have to be more than 10 times as far off as that headset.
+RENEW_AFTER = 20.0
 GARBLED_LIMIT = 16.0     # = +24 dB above full scale: no real sound gets there, random bits read as floats nearly always do
 
+_HANDLERS = deque(maxlen=16)     # kept a while: Windows may still call one after its capture is open
 S_OK, E_NOINTERFACE = 0, -2147467262
 _LOOPBACK, _EVENTCALLBACK = 0x00020000, 0x00040000
 _AUTOCONVERT, _SRC_QUALITY = 0x80000000, 0x08000000   # Windows converts to our format if the program's own differs
@@ -137,9 +145,17 @@ def _garbled(chunk: bytes) -> bool:
 
 
 class ProcessSound:
+    renew_after = RENEW_AFTER        # seconds; 0 = never
+
     def __init__(self, pid: int):
         self.pid = int(pid)
         self._stop = threading.Event()
+        self._renew = threading.Event()
+        self.renewing = False        # being opened anew right now: no silence is to be filled in by the clock meanwhile
+        self.renewals = 0
+        self.renew_problem = None    # why it could not be opened anew, the last time that happened
+        self._sound_end = None       # when (Windows' clock, 100 ns) the sound handed on so far ends
+        self._heard_at = 0.0         # time.monotonic() when the last piece came
         self._thread = None
         self._opened = threading.Event()
         self._error = None
@@ -147,7 +163,7 @@ class ProcessSound:
         self.garbled = 0             # pieces that were not sound (replaced with silence), and when the first one came
         self.garbled_ms = 0.0
         self.first_garbled = None    # time.monotonic()
-        self.flagged = {"gap": 0, "clock error": 0}     # pieces Windows marked: sound was lost before it / bad time stamp
+        self.flagged = {"gap": 0, "clock error": 0, "silent piece": 0}     # pieces Windows marked (see the flags below)
 
     def start(self, on_data, timeout: float = 10.0) -> None:
         if sys.platform != "win32":
@@ -168,6 +184,10 @@ class ProcessSound:
         if self._error:
             raise self._error
 
+    def renew(self) -> None:
+        """Open the capture anew as soon as possible."""
+        self._renew.set()
+
     def stop(self) -> None:
         self._stop.set()
         if self._thread is not None:
@@ -184,66 +204,142 @@ class ProcessSound:
         kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
         ole32.CoInitializeEx.argtypes = [c_void_p, wintypes.DWORD]
         ole32.CoInitializeEx(None, 0)                 # COINIT_MULTITHREADED
-        client = capture = event = None
+        stream = None
         try:
             try:
-                client = self._activate()
-                event = kernel32.CreateEventW(None, False, False, None)
-                fmt = _WaveFormat(3, CHANNELS, RATE, RATE * BYTES_PER_FRAME, BYTES_PER_FRAME, 32, 0)   # 3 = IEEE float
-                _check(_call(client, 3, (c_long, 0), (c_ulong, _LOOPBACK | _EVENTCALLBACK | _AUTOCONVERT | _SRC_QUALITY),
-                             (ctypes.c_longlong, 2_000_000), (ctypes.c_longlong, 0), (POINTER(_WaveFormat), byref(fmt)),
-                             (c_void_p, None)), "setting up the sound capture")
-                _check(_call(client, 13, (wintypes.HANDLE, event)), "setting up the sound capture")
-                out = c_void_p()
-                _check(_call(client, 14, (POINTER(GUID), byref(IID_IAudioCaptureClient)), (POINTER(c_void_p), byref(out))),
-                       "setting up the sound capture")
-                capture = out
-                _check(_call(client, 10), "starting the sound capture")
+                stream = self._begin(kernel32)
             except OSError as e:
                 self._error = e
                 return
             finally:
                 self._opened.set()
+            opened = self._heard_at = time.monotonic()
             while not self._stop.is_set():
+                if self.renew_after and (self._renew.is_set() or time.monotonic() - opened >= self.renew_after):
+                    self._renew.clear()
+                    stream = self._reopen(kernel32, stream, on_data)
+                    opened = time.monotonic()
+                    continue
+                if self.renewing and time.monotonic() - opened > 0.3:
+                    self.renewing, self._sound_end = False, None      # (the program is silent: the time is filled in as usual)
+                _, capture, event = stream
                 kernel32.WaitForSingleObject(event, 50)
-                while not self._stop.is_set():
-                    n = c_uint32()
-                    hr = _call(capture, 5, (POINTER(c_uint32), byref(n)))
-                    if hr < 0:
-                        self.lost = f"Windows error 0x{hr & 0xFFFFFFFF:08X}"
-                        break
-                    if n.value == 0:
-                        break
-                    data, frames, flags = c_void_p(), c_uint32(), c_ulong()
-                    if _call(capture, 3, (POINTER(c_void_p), byref(data)), (POINTER(c_uint32), byref(frames)),
-                             (POINTER(c_ulong), byref(flags)), (c_void_p, None), (c_void_p, None)) < 0:
-                        break
-                    size = frames.value * BYTES_PER_FRAME
-                    chunk = bytes(size) if flags.value & _BUFFER_SILENT or not data.value else ctypes.string_at(data.value, size)
-                    _call(capture, 4, (c_uint32, frames.value))
-                    if flags.value & _BUFFER_DISCONTINUITY:
-                        self.flagged["gap"] += 1
-                    if flags.value & _BUFFER_TIMESTAMP_ERROR:
-                        self.flagged["clock error"] += 1
-                    if chunk and not flags.value & _BUFFER_SILENT and _garbled(chunk):
-                        chunk = bytes(size)
-                        self.garbled += 1
-                        self.garbled_ms += frames.value * 1000 / RATE
-                        if self.first_garbled is None:
-                            self.first_garbled = time.monotonic()
-                    if chunk:
-                        on_data(chunk)
+                self._read(capture, on_data)
         finally:
-            if client:
-                _call(client, 11)                       # Stop
-            _release(capture)
-            _release(client)
-            if event:
-                kernel32.CloseHandle(event)
+            if stream:
+                self._end(kernel32, stream)
             ole32.CoUninitialize()
 
-    def _activate(self):
-        """The IAudioClient that hears only this program."""
+    def _read(self, capture, on_data) -> None:
+        """Hand on all the sound that is waiting."""
+        while not self._stop.is_set():
+            n = c_uint32()
+            hr = _call(capture, 5, (POINTER(c_uint32), byref(n)))
+            if hr < 0:
+                self.lost = f"Windows error 0x{hr & 0xFFFFFFFF:08X}"
+                return
+            if n.value == 0:
+                return
+            data, frames, flags, stamp = c_void_p(), c_uint32(), c_ulong(), c_ulonglong()
+            if _call(capture, 3, (POINTER(c_void_p), byref(data)), (POINTER(c_uint32), byref(frames)),
+                     (POINTER(c_ulong), byref(flags)), (c_void_p, None), (POINTER(c_ulonglong), byref(stamp))) < 0:
+                return
+            size = frames.value * BYTES_PER_FRAME
+            chunk = bytes(size) if flags.value & _BUFFER_SILENT or not data.value else ctypes.string_at(data.value, size)
+            _call(capture, 4, (c_uint32, frames.value))
+            if self.renewing:        # a new capture's first piece: the time since the old one's last is silence (mended later)
+                end = self._sound_end
+                missing = round((stamp.value - end) * RATE / 1e7) if end and stamp.value else 0
+                if 0 < missing < RATE:
+                    on_data(bytes(missing * BYTES_PER_FRAME))
+                self.renewing, self.lost = False, None
+            self._sound_end = stamp.value + frames.value * 10_000_000 // RATE if stamp.value else None
+            self._heard_at = time.monotonic()
+            if flags.value & _BUFFER_DISCONTINUITY:
+                self.flagged["gap"] += 1
+            if flags.value & _BUFFER_TIMESTAMP_ERROR:
+                self.flagged["clock error"] += 1
+            if flags.value & _BUFFER_SILENT:
+                self.flagged["silent piece"] += 1
+            if chunk and not flags.value & _BUFFER_SILENT and _garbled(chunk):
+                chunk = bytes(size)
+                self.garbled += 1
+                self.garbled_ms += frames.value * 1000 / RATE
+                if self.first_garbled is None:
+                    self.first_garbled = time.monotonic()
+            if chunk:
+                on_data(chunk)
+
+    def _reopen(self, kernel32, stream, on_data):
+        """Replace the running capture by a new one, losing as little sound as possible, and return it (None: we are being
+        stopped). Windows can take a while to get the new one ready, so it is asked first and the old one is read until it is.
+        Only then comes the switch - Windows will not start the new one before the old one is gone - a few calls, for which
+        lolrec's other threads are made to hand over quickly: waiting for them made the gap ten times as long."""
+        capture = stream[1]
+        try:
+            client = self._activate(lambda: self._read(capture, on_data))
+        except OSError as e:
+            self.renew_problem = str(e)          # (the old capture goes on, and it is tried again later)
+            return stream
+        self._read(capture, on_data)
+        if time.monotonic() - self._heard_at > 0.03:
+            self._sound_end = None               # (silent already: that time is filled in by the clock, not again here)
+        self.renewing = True
+        self.renewals += 1
+        usual = sys.getswitchinterval()
+        sys.setswitchinterval(0.0002)
+        try:
+            self._end(kernel32, stream)
+            stream = self._begin(kernel32, client)
+        except OSError as e:
+            self.renew_problem = self.lost = str(e)
+            stream = None
+        finally:
+            sys.setswitchinterval(usual)
+        while stream is None and not self._stop.is_set():
+            self.renewing, self._sound_end = False, None
+            self._stop.wait(1)
+            try:
+                stream = self._begin(kernel32)
+                self.lost = None
+            except OSError as e:
+                self.lost = str(e)
+        return stream
+
+    def _begin(self, kernel32, client=None):
+        """Open a capture (with this audio client, or a new one) and start it: (the audio client, its capture part, the event
+        Windows sets when sound is waiting)."""
+        capture = event = None
+        try:
+            client = client or self._activate()
+            event = kernel32.CreateEventW(None, False, False, None)
+            fmt = _WaveFormat(3, CHANNELS, RATE, RATE * BYTES_PER_FRAME, BYTES_PER_FRAME, 32, 0)   # 3 = IEEE float
+            _check(_call(client, 3, (c_long, 0), (c_ulong, _LOOPBACK | _EVENTCALLBACK | _AUTOCONVERT | _SRC_QUALITY),
+                         (ctypes.c_longlong, 2_000_000), (ctypes.c_longlong, 0), (POINTER(_WaveFormat), byref(fmt)),
+                         (c_void_p, None)), "setting up the sound capture")
+            _check(_call(client, 13, (wintypes.HANDLE, event)), "setting up the sound capture")
+            out = c_void_p()
+            _check(_call(client, 14, (POINTER(GUID), byref(IID_IAudioCaptureClient)), (POINTER(c_void_p), byref(out))),
+                   "setting up the sound capture")
+            capture = out
+            _check(_call(client, 10), "starting the sound capture")
+        except OSError:
+            self._end(kernel32, (client, capture, event))
+            raise
+        return client, capture, event
+
+    @staticmethod
+    def _end(kernel32, stream) -> None:
+        client, capture, event = stream
+        if client:
+            _call(client, 11)                       # Stop
+        _release(capture)
+        _release(client)
+        if event:
+            kernel32.CloseHandle(event)
+
+    def _activate(self, meanwhile=None):
+        """The IAudioClient that hears only this program. `meanwhile` is called again and again while Windows gets it ready."""
         mmdevapi = ctypes.WinDLL("mmdevapi")
         mmdevapi.ActivateAudioInterfaceAsync.restype = c_long
         mmdevapi.ActivateAudioInterfaceAsync.argtypes = [wintypes.LPCWSTR, POINTER(GUID), POINTER(_PropVariant), c_void_p,
@@ -251,12 +347,17 @@ class ProcessSound:
         params = _ActivationParams(1, self.pid, 0)
         prop = _PropVariant(65, 0, 0, 0, _Blob(ctypes.sizeof(params), ctypes.cast(byref(params), c_void_p)))
         handler = _Handler()
+        _HANDLERS.append(handler)
         operation = c_void_p()
         _check(mmdevapi.ActivateAudioInterfaceAsync("VAD\\Process_Loopback", byref(IID_IAudioClient), byref(prop),
                                                     handler.pointer, byref(operation)), "asking Windows for the program's sound")
         try:
-            if not handler.done.wait(10):
-                raise OSError("Windows did not answer in time")
+            deadline = time.monotonic() + 10
+            while not handler.done.wait(0.005 if meanwhile else 10):
+                if time.monotonic() >= deadline:
+                    raise OSError("Windows did not answer in time")
+                if meanwhile:
+                    meanwhile()
             result, unknown = c_long(), c_void_p()
             _check(_call(operation, 3, (POINTER(c_long), byref(result)), (POINTER(c_void_p), byref(unknown))),
                    "asking Windows for the program's sound")

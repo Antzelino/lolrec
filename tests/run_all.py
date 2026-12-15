@@ -84,6 +84,7 @@ SUITES = {
     "buttons": Suite("browser", ("100", "110", "125", "150", "175"), reuse=True),   # every button, measured in screen pixels
     "window": Suite("browser", ("app", "dialog"), real=True),     # lolrec's own app window, and Windows' folder window
     "capture": Suite("plain", ("video", "sound", "edges"), real=True),   # the real recorder films real test windows
+    "mend": Suite("plain"),                   # tiny holes in the game's sound are smoothed over, real silences left alone
     "loading": Suite("plain"),                # recording starts on the loading screen, against a mock League, in real time
     "session": Suite("plain"),                # recorder against a fake game (also: recording stops when the game closes)
     "save": Suite("plain"),                   # saving never hangs or loses a recording; a stopped picture is started again

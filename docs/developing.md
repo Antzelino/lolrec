@@ -23,7 +23,7 @@ lolrec's data folder is `%LOCALAPPDATA%\lolrec` (the env variable `LOLREC_DATA` 
 | `app.pyw`, `lolrec/launcher.py` | Start-up: one copy only, package install, supervises and restarts the app |
 | `lolrec/app.py` | The app process: recorder + server + tray |
 | `lolrec/watcher.py`, `lolrec/session.py` | Notice a game, record it, save it |
-| `lolrec/capture.py`, `lolrec/procaudio.py`, `lolrec/livejoin.py` | Window capture (ffmpeg), the game's own sound, joining picture and sound while the game is on |
+| `lolrec/capture.py`, `lolrec/procaudio.py`, `lolrec/soundfix.py`, `lolrec/livejoin.py` | Window capture (ffmpeg), the game's own sound, smoothing over gaps in it, joining picture and sound while the game is on |
 | `lolrec/analyzers.py` | Game events -> timeline markers |
 | `lolrec/storage.py`, `lolrec/move.py`, `lolrec/clips.py` | Library, clean-up, moving folders, clip export |
 | `lolrec/server.py`, `web/` | The viewer |

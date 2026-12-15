@@ -30,11 +30,22 @@ every point is answered (fixed, or explained why not).
 - `lolrec/capture.py` - the built-in recorder (replaced OBS). Video: ffmpeg `gfxcapture` (Windows Graphics Capture) of the League
   window (found by process name with ctypes) -> hardware H.264 (NVENC -> AMF -> QSV -> libx264; the one that worked is
   remembered in `cache/encoder.txt`) -> `video.mkv`. Sound: only the game's own - Windows 10 2004+ "process loopback" of League's process tree (`lolrec/procaudio.py`,
-  ctypes/COM, no package; the target is the owner of the filmed window), **32-bit float** (Dec 2026: asked for 16-bit, Windows
-  now and then handed over 10 ms pieces of full-scale noise - in every Mayhem game, bunched around game minute 6, never in
-  the OBS recordings; a piece with impossible values is replaced with silence and counted in the log) -> a second
+  ctypes/COM, no package; the target is the owner of the filmed window), **32-bit float** -> `lolrec/soundfix.py` -> a second
   ffmpeg -> `audio.mka`, padded with silence by the clock (Windows sends nothing while it is silent). No fallback to the speakers: if it
-  fails, `Capture.audio_problem` says why, the game is saved without sound and the viewer shows a warning. On stop both are joined into
+  fails, `Capture.audio_problem` says why, the game is saved without sound and the viewer shows a warning.
+  **Windows' per-program capture breaks up once it has been open a while** (found Dec 2026, reproduced with a test tone, no game):
+  Windows hands the sound over on the PC's clock, the program produces it on the playback device's. When the two have drifted
+  apart by the capture's slack (~30 ms), ~10% of the 10 ms pieces come as silence or as the sound of 200 ms before (the capture
+  is a ring of 20 pieces, whatever buffer is asked for), and from then on the sound is 200 ms late. The owner's Corsair USB headset
+  (105 ppm off): after 4-10 min, in every game; their onboard speakers (4 ppm): hardly ever - **a game recorded through the
+  speakers proves nothing**. As 16-bit it was full-scale noise; OBS (whole headset) never had it. Tried and no help: another
+  buffer size, polling, reading later (unread sound is dropped), reading the ring's memory again later (reused within 100 ms).
+  So `ProcessSound` opens the capture anew every `RENEW_AFTER` (20 s: it then takes a device 10x as far off as that headset to
+  break it). Only one per program can be started, so Windows is asked for the new one first (the old one records on), then old
+  closed + new started with a short `sys.setswitchinterval` - without those two the gap is 0.1-0.2 s under load instead of
+  ~0.01 s. `soundfix.Mender` smooths over that and any other gap of up to 100 ms (the sound goes to ffmpeg 250 ms late). If gaps
+  still pile up (`BREAKUP_GAPS` in `BREAKUP_SECONDS`), it is opened anew at once and the log says "breaking up". The log's sound
+  line counts the renewals and the gaps. On stop both are joined into
   `video.mp4` with `-c copy` (audio shifted by `audio_t0 - rec_start`) **while the game is on** (`lolrec/livejoin.py`, Dec 2026):
   30 s in (`LIVE_JOIN_AFTER`) a third ffmpeg starts reading both growing files through two Windows pipes that lolrec fills
   (overlapped `_winapi` pipes; the pipe wait must be started by the thread that waits, Windows cancels a thread's I/O when it

@@ -5,7 +5,8 @@ encodes it on the graphics card (NVIDIA / AMD / Intel; the processor is the fall
 Our own ffmpeg build (tools/ffmpeg-build) takes only the pictures it needs from Windows; any other ffmpeg works too, but
 costs the game a few more frames. NVIDIA records at constant quality: quiet moments make small files.
 Sound: only the game's own sound - Windows' "process loopback" of League's process (lolrec/procaudio.py), so music,
-voice chat and other programs are not in the video - encoded to AAC by a second ffmpeg.
+voice chat and other programs are not in the video - encoded to AAC by a second ffmpeg. Windows' capture is opened anew
+every 20 seconds (it breaks up after a while otherwise), and the tiny gap that leaves is smoothed over (lolrec/soundfix.py).
 Both go to temporary files, which are joined into one video.mp4 (no re-encoding) while the game is on
 (lolrec/livejoin.py), so it is ready when the game is left; if that did not work, they are joined at the end (~5 s a GB).
 Video and sound are separate on purpose: whichever fails, the other is still saved.
@@ -27,6 +28,7 @@ from pathlib import Path
 
 from .diag import free_gb
 from .ffmpegutil import find_ffmpeg
+from .soundfix import Mender
 from .util import log, scrub
 
 WINDOWS = sys.platform.startswith("win")
@@ -56,6 +58,10 @@ LIVE_SHIFT_TOLERANCE = 0.015
 LIVE_RESTART_WITHIN = 300.0  # (later, starting over would mean reading the whole recording again during the game)
 LIVE_RESTARTS = 5
 TIDY = True                  # tests: False keeps the raw picture and sound after saving
+# Every so often: this many gaps in the game's sound since the last look mean it is breaking up (it should not: its
+# capture is opened anew in time, see procaudio), and the capture is opened anew at once.
+BREAKUP_SECONDS = 5.0
+BREAKUP_GAPS = 5
 
 
 class CaptureError(Exception):
@@ -324,6 +330,7 @@ class Capture:
         self._heard = 0               # sample frames that really came from the game (the rest is filled-in silence)
         self._sound = None
         self._sound_lost = False
+        self._mender = None
         self.video_file = self.dir / "video.mkv"
         self.audio_file = self.dir / "audio.mka"
         self.final_file = self.dir / "video.mp4"
@@ -385,6 +392,16 @@ class Capture:
         marks = ", ".join(f"{n} {what}{'s' if n > 1 else ''}" for what, n in s.flagged.items() if n)
         if marks:
             out += f"; Windows marked {marks}"
+        if s.renewals:
+            out += f"; capture opened anew {s.renewals} times"
+        if s.renew_problem:
+            out += f"; WARNING: opening the capture anew failed ({s.renew_problem})"
+        m = self._mender
+        if m is not None:
+            if m.mended:
+                out += f"; {m.mended} short gaps ({m.mended_ms:.0f} ms) smoothed over"
+            if m.failed:
+                out += f"; WARNING: smoothing over a gap failed ({m.failed})"
         return out
 
     def watch(self) -> None:
@@ -809,28 +826,36 @@ class Capture:
         t0 = time.monotonic()
         self._audio_t0 = t0
         bpf = 4 * ch                  # bytes per sample frame (32-bit float)
-        written = 0                   # sample frames given to ffmpeg so far
+        written = 0                   # sample frames given to the mender (and on to ffmpeg) so far
+        mender = self._mender = Mender()     # (hands the sound on a quarter of a second later; its length is unchanged)
+        looked, holes = t0, 0         # when the sound was last checked for breaking up, and the holes there were then
         try:
             while True:
+                if sound is not None and time.monotonic() - looked >= BREAKUP_SECONDS:
+                    if mender.mended - holes >= BREAKUP_GAPS:
+                        log("Capture: the game's sound is breaking up; opening its capture anew.")
+                        sound.renew()
+                    looked, holes = time.monotonic(), mender.mended
                 try:
                     data = q.get(timeout=0.02)
                 except queue.Empty:
                     data = None
                 if data is not None:
-                    proc.stdin.write(data)
+                    proc.stdin.write(mender.add(data))
                     written += len(data) // bpf
                     self._heard += len(data) // bpf
-                else:
+                elif sound is None or not sound.renewing:      # (being opened anew, it fills in the time itself)
                     # Windows sends nothing while it is silent: fill the gap so the sound stays in step with the clock
                     gap = int((time.monotonic() - t0) * rate) - written
                     if gap >= rate // 25:
-                        proc.stdin.write(bytes(gap * bpf))
+                        proc.stdin.write(mender.add(bytes(gap * bpf)))
                         written += gap
                 if self._stop.is_set():
                     if sound is not None:
                         sound.stop()          # no more sound arrives; write what is still waiting, then finish
                     if q.empty():
                         break
+            proc.stdin.write(mender.finish())
             self._audio_ok = True
         except (OSError, ValueError) as e:
             log(f"The sound recording stopped early ({e}).")
