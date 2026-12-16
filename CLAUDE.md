@@ -45,7 +45,9 @@ every point is answered (fixed, or explained why not).
   closed + new started with a short `sys.setswitchinterval` - without those two the gap is 0.1-0.2 s under load instead of
   ~0.01 s. `soundfix.Mender` smooths over that and any other gap of up to 100 ms (the sound goes to ffmpeg 250 ms late). If gaps
   still pile up (`BREAKUP_GAPS` in `BREAKUP_SECONDS`), it is opened anew at once and the log says "breaking up". The log's sound
-  line counts the renewals and the gaps. On stop both are joined into
+  line counts the renewals and the gaps. A reopening costs ~0.5 ms of processor time, but **Windows leaks 2 handles every time a
+  capture is started** (any flags, any thread; asking for one without starting it is clean): `app.py` restarts itself while idle
+  once `HANDLE_LIMIT` have piled up. On stop both are joined into
   `video.mp4` with `-c copy` (audio shifted by `audio_t0 - rec_start`) **while the game is on** (`lolrec/livejoin.py`, Dec 2026):
   30 s in (`LIVE_JOIN_AFTER`) a third ffmpeg starts reading both growing files through two Windows pipes that lolrec fills
   (overlapped `_winapi` pipes; the pipe wait must be started by the thread that waits, Windows cancels a thread's I/O when it

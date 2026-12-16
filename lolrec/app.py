@@ -18,6 +18,8 @@ import threading
 import time
 import traceback
 
+import psutil
+
 from . import clips, diag, move, proc, status, winsys
 from .config import ROOT, load_config, update_config
 from .launcher import CACHE, CHILD_LOCK, EXIT_QUIT, EXIT_RELAUNCH, EXIT_RESTART, LOG_FILE, FileLock
@@ -29,6 +31,18 @@ LAUNCHER_FILES = {"launcher.py", "app.pyw"}
 CODE_CHECK = 1.0      # seconds between looks at the files (a few dozen file dates: next to nothing)
 CODE_SETTLE = 2.0     # wait until the files have stopped changing (an update or an edit touches several)
 RUNNING = CACHE / "running"     # there while the app runs: found at the start = the last run did not end properly
+# Windows leaves two handles behind every time a capture of a program's sound is started, until the program that asked
+# ends, and a game's capture is started anew every 20 s (procaudio.RENEW_AFTER). So once that has piled up (after ~10 hours
+# of games), lolrec restarts itself while nothing is going on.
+HANDLE_LIMIT = 4000     # more than it had when it started
+HANDLE_CHECK = 60.0     # seconds between counting them
+
+
+def _handles() -> int:
+    try:
+        return psutil.Process().num_handles()
+    except Exception:
+        return 0
 
 
 def _code_files() -> dict:
@@ -109,7 +123,11 @@ class App:
 
     def _watch_code(self) -> None:
         seen, changed, last = _code_files(), set(), 0.0
+        at_start, counted, piled = _handles(), time.monotonic(), 0
         while not self.finished.wait(CODE_CHECK):
+            if time.monotonic() - counted >= HANDLE_CHECK:
+                counted = time.monotonic()
+                piled = _handles() - at_start
             now = _code_files()
             if now != seen:
                 changed |= {n for n in set(now) | set(seen) if now.get(n) != seen.get(n)}
@@ -124,6 +142,10 @@ class App:
             if self.parent_gone and self.idle():
                 log("The launcher has gone away - closing.")
                 self.quit(EXIT_QUIT)
+                return
+            if piled > HANDLE_LIMIT and self.idle():
+                log(f"Restarting while nothing is going on, to give back what Windows' sound capture left behind ({piled} handles).")
+                self.quit(EXIT_RESTART)
                 return
 
     def _watch_parent(self) -> None:

@@ -215,5 +215,43 @@ tray_src = (PROJ / "lolrec" / "tray.py").read_text(encoding="utf-8")
 ok("elif ev == NIN_BALLOONUSERCLICK:\n                    self.on_notice_click()" in tray_src,
    "the tray tells a click on a notification from a click on its icon")
 
+# ---------------------------------------------------------------- Windows' sound capture leaks handles: a restart gives them back
+from lolrec import app as app_module           # noqa: E402
+
+
+def restart_for(piled_up, idle_after):
+    """What the app's watcher does when `piled_up` handles have come since it started, and it is busy for a while (or for good)."""
+    counts = iter([500])
+    real = app_module._handles, app_module.CODE_CHECK, app_module.HANDLE_CHECK
+    app_module._handles = lambda: next(counts, 500 + piled_up)
+    app_module.CODE_CHECK, app_module.HANDLE_CHECK = 0.005, 0.0
+    a, looks, asked = app_module.App(), [], []
+
+    def idle():
+        looks.append(1)
+        if len(looks) >= 60:
+            a.finished.set()              # (enough looking)
+        return idle_after is not None and len(looks) > idle_after
+
+    def quit_(code=0):
+        asked.append((code, len(looks)))
+        a.finished.set()
+
+    a.idle, a.quit = idle, quit_
+    giving_up = threading.Timer(0.6, a.finished.set)
+    giving_up.start()
+    try:
+        a._watch_code()
+    finally:
+        giving_up.cancel()
+        app_module._handles, app_module.CODE_CHECK, app_module.HANDLE_CHECK = real
+    return asked
+
+
+ok(restart_for(app_module.HANDLE_LIMIT + 1, idle_after=5) == [(app_module.EXIT_RESTART, 6)],
+   "enough handles left behind by the sound capture: lolrec restarts itself, and only once it is idle")
+ok(restart_for(app_module.HANDLE_LIMIT + 1, idle_after=None) == [], "... never while a game is on")
+ok(restart_for(app_module.HANDLE_LIMIT - 1, idle_after=0) == [], "... and not for fewer")
+
 print(f"{res.count(True)} passed, {res.count(False)} failed")
 raise SystemExit(1 if False in res else 0)
