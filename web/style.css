@@ -347,6 +347,11 @@ dialog { will-change: transform; }
 #vol::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
 #vol::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #eee; border: 0; }
 .item.clipitem { position: relative; }
+/* just copied: a green tick / "Copied" for a moment. The row's tick stays even if the mouse leaves (without Delete). */
+.btn[data-act=copy].alt, #dcCopy.alt { color: #6fbf73; border-color: #4d8a50 !important; }
+.item .acts:has(.alt) { display: flex; }
+.item:not(:hover) .acts:has(.alt) { background: none; }
+.item:not(:hover) .acts:has(.alt) [data-act=del] { visibility: hidden; }
 .item .acts { background: var(--panel2); }   /* (the row's own hover colour: it covers the text it sits on) */
 
 /* the shortcuts list: two columns of "key - what it does" */

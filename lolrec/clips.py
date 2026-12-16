@@ -408,8 +408,55 @@ def copy_file_to_clipboard(path: Path) -> None:
         return
     if not sys.platform.startswith("win"):
         raise ClipError("copying a file to the clipboard only works on Windows")
-    env = dict(os.environ, LOLREC_CLIP=str(path))
-    r = subprocess.run(["powershell", "-NoProfile", "-Command", "Set-Clipboard -LiteralPath $env:LOLREC_CLIP"],
-                       env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    if r.returncode != 0:
-        raise ClipError("could not copy: " + (r.stderr or "").strip()[:200])
+    _set_clipboard_file(str(Path(path).resolve()))
+
+
+def _set_clipboard_file(path: str) -> None:
+    """What Explorer's Copy does (CF_HDROP), done here: starting PowerShell for it took a noticeable moment on every click."""
+    import ctypes
+    import struct
+    from ctypes import wintypes as W
+    u, k = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+    def fn(dll, name, res, *args):
+        f = getattr(dll, name); f.restype, f.argtypes = res, args; return f
+    create = fn(u, "CreateWindowExW", W.HWND, W.DWORD, W.LPCWSTR, W.LPCWSTR, W.DWORD, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                ctypes.c_int, W.HWND, W.HMENU, W.HINSTANCE, W.LPVOID)
+    destroy = fn(u, "DestroyWindow", W.BOOL, W.HWND)
+    open_, close = fn(u, "OpenClipboard", W.BOOL, W.HWND), fn(u, "CloseClipboard", W.BOOL)
+    empty, put = fn(u, "EmptyClipboard", W.BOOL), fn(u, "SetClipboardData", W.HANDLE, W.UINT, W.HANDLE)
+    alloc, free = fn(k, "GlobalAlloc", W.HGLOBAL, W.UINT, ctypes.c_size_t), fn(k, "GlobalFree", W.HGLOBAL, W.HGLOBAL)
+    lock, unlock = fn(k, "GlobalLock", W.LPVOID, W.HGLOBAL), fn(k, "GlobalUnlock", W.BOOL, W.HGLOBAL)
+
+    def failed(what):
+        e = ctypes.get_last_error()
+        log(f"copy file: {what} failed (Windows error {e})")
+        return ClipError(f"could not copy: {what} failed (Windows error {e})")
+
+    data = struct.pack("<IiiII", 20, 0, 0, 0, 1) + (path + "\0\0").encode("utf-16-le")   # DROPFILES, then the list of names
+    owner = create(0, "STATIC", None, 0, 0, 0, 0, 0, W.HWND(-3), None, None, None)   # message-only: a clipboard needs an owner
+    if not owner:
+        raise failed("CreateWindowEx")
+    try:
+        deadline = time.monotonic() + 1
+        while not open_(owner):   # another program can have the clipboard open for a moment
+            if time.monotonic() > deadline:
+                raise failed("OpenClipboard")
+            time.sleep(0.02)
+        try:
+            if not empty():
+                raise failed("EmptyClipboard")
+            h = alloc(2, len(data))   # GMEM_MOVEABLE
+            p = lock(h) if h else None
+            if not p:
+                if h:
+                    free(h)
+                raise failed("GlobalAlloc")
+            ctypes.memmove(p, data, len(data))
+            unlock(h)
+            if not put(15, h):   # CF_HDROP; from here the memory is Windows'
+                free(h)
+                raise failed("SetClipboardData")
+        finally:
+            close()
+    finally:
+        destroy(owner)

@@ -5,7 +5,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const enc = encodeURIComponent;
 const label = s => `<span class="t">${s}</span>`;   // every button's text (see .btn in style.css)
 // a small square button with only an icon (the rows' Delete / Copy file): what it does is its tooltip
-const iconBtn = (act, ic, title, cls = "") => `<button class="btn sm icbtn icon-only${cls}" data-act="${act}" title="${title}" aria-label="${title}"><svg class="bi bi-lg" aria-hidden="true"><use href="#i-${ic}"/></svg></button>`;
+// (ic may be two icons, "copy check": the second shows while the button has the class "alt")
+const iconBtn = (act, ic, title, cls = "") => `<button class="btn sm icbtn icon-only${cls}" data-act="${act}" title="${title}" aria-label="${title}">${ic.split(" ").map(i => `<svg class="bi bi-lg" aria-hidden="true"><use href="#i-${i}"/></svg>`).join("")}</button>`;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -950,10 +951,13 @@ async function createClip() {
   } catch (e) { $("#cpMsg").textContent = "Failed: " + e.message; toast(e.message, true); S.lastJob = null; }
   renderClipPanel(true);
 }
-async function copyClip(id) {
+async function copyClip(id, btn) {
   if (!id) return;
-  try { await api(`/api/clips/${enc(id)}/copy`, {method: "POST"}); toast("Copied - paste it into Discord with Ctrl+V"); }
-  catch (e) { toast(e.message, true); }
+  try { await api(`/api/clips/${enc(id)}/copy`, {method: "POST"}); }
+  catch (e) { return toast(e.message, true); }
+  if (!btn) return toast("Copied - paste it into Discord with Ctrl+V");   // from the "Clip saved" message
+  btn.classList.add("alt");   // the button itself says it worked, where you are looking
+  clearTimeout(btn.copiedTimer); btn.copiedTimer = setTimeout(() => btn.classList.remove("alt"), 1800);
 }
 
 /* ============================================================ sidebar: tabs, clips */
@@ -994,7 +998,7 @@ async function loadClips() {
     <div><div class="champ">${esc(c.name)}</div>
     <div class="sub">${fmtClock(Math.floor(c.duration))} &middot; ${fmtBytes(c.bytes)}${c.champion ? " &middot; " + esc(c.champion) : ""}</div>
     <div class="sub">${esc((c.createdAt || "").replace("T", " ").slice(0, 16))}</div></div>
-    <span class="acts">${iconBtn("copy", "copy", "Copy file")}${iconBtn("del", "bin", "Delete", " danger")}</span></div>`).join("")
+    <span class="acts">${iconBtn("copy", "copy check", "Copy file")}${iconBtn("del", "bin", "Delete", " danger")}</span></div>`).join("")
     || '<div class="item sub">No clips yet. Pick an event and press "Clip", or press I / O while watching.</div>';
   refitSide();
 }
@@ -1008,7 +1012,7 @@ async function deleteClip(id) {
 $("#clist").onclick = e => {
   const it = e.target.closest(".item[data-i]"); if (!it) return;
   const act = e.target.closest("[data-act]");
-  if (act) { const id = clipsCache[+it.dataset.i].id; return act.dataset.act === "del" ? deleteClip(id) : copyClip(id); }
+  if (act) { const id = clipsCache[+it.dataset.i].id; return act.dataset.act === "del" ? deleteClip(id) : copyClip(id, act); }
   const c = clipsCache[+it.dataset.i]; openClipId = c.id;
   const quality = String(c.quality || ""), named = quality.startsWith("size:") ? `Fit under ${quality.slice(5)} MB` : quality === "best" ? "Best" : quality === "balanced" ? "Balanced" : quality;
   endRename(); $("#dcTitle").textContent = c.name; $("#dcMeta").textContent = [fmtClock(Math.floor(c.duration)), fmtBytes(c.bytes), named].filter(Boolean).join(" · ");
@@ -1064,7 +1068,7 @@ $("#clist").addEventListener("dragstart", e => { const it = e.target.closest(".i
 $("#dcClose").onclick = () => $("#dlgClip").close();
 $("#dlgClip").addEventListener("close", () => { const v = $("#dcVideo"); v.pause(); v.removeAttribute("src"); v.load(); });
 $("#dcFolder").onclick = () => openClipId && api(`/api/clips/${enc(openClipId)}/reveal`, {method: "POST"}).catch(e => toast(e.message, true));
-$("#dcCopy").onclick = () => copyClip(openClipId);
+$("#dcCopy").onclick = () => copyClip(openClipId, $("#dcCopy"));
 $("#dcDelete").onclick = () => openClipId && deleteClip(openClipId);
 
 /* ============================================================ settings */

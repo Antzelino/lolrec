@@ -17,6 +17,7 @@
   <symbol id="i-muted" viewBox="0 0 16 16"><path d="M1 5.5h3l4-3.5v12l-4-3.5H1z"/><path d="M10 6l4 4M14 6l-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
   <symbol id="i-bin" viewBox="0 0 16 16"><path d="M1.5 2.9h13v1.6h-13z"/><path d="M5.8 3.2V1.5h4.4v1.7" fill="none" stroke="currentColor" stroke-width="1.4"/><path fill-rule="evenodd" d="M2.9 5.6h10.2l-.8 9.6H3.7zM5.8 7.3v6.2h1.4V7.3zM8.8 7.3v6.2h1.4V7.3z"/></symbol>
   <symbol id="i-copy" viewBox="0 0 16 16"><path d="M1 1h9.4v3.4H8.8V2.6H2.6v6.2h1.8v1.6H1z"/><path fill-rule="evenodd" d="M5.6 5.6H15V15H5.6zM7.2 7.2v6.2h6.2V7.2z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M2.4 8.3l3.7 3.7 7.5-7.6" fill="none" stroke="currentColor" stroke-width="2.2"/></symbol>
   <symbol id="i-keys" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M.8 3h14.4v10H.8zM2.2 4.4v7.2h11.6V4.4z"/><path d="M3.4 5.6h1.5v1.4H3.4zM5.8 5.6h1.5v1.4H5.8zM8.2 5.6h1.5v1.4H8.2zM10.6 5.6h1.5v1.4h-1.5zM3.4 7.8h1.5v1.4H3.4zM5.8 7.8h1.5v1.4H5.8zM8.2 7.8h1.5v1.4H8.2zM10.6 7.8h1.5v1.4h-1.5zM4.6 9.9h6.8v1.1H4.6z"/></symbol>
   <symbol id="i-gear" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M6.383 2.743 L6.870 0.484 L9.130 0.484 L9.617 2.743 L10.574 3.139 L12.515 1.887 L14.113 3.485 L12.861 5.426 L13.257 6.383 L15.516 6.870 L15.516 9.130 L13.257 9.617 L12.861 10.574 L14.113 12.515 L12.515 14.113 L10.574 12.861 L9.617 13.257 L9.130 15.516 L6.870 15.516 L6.383 13.257 L5.426 12.861 L3.485 14.113 L1.887 12.515 L3.139 10.574 L2.743 9.617 L0.484 9.130 L0.484 6.870 L2.743 6.383 L3.139 5.426 L1.887 3.485 L3.485 1.887 L5.426 3.139Z M5.6 8.0a2.4 2.4 0 1 0 4.8 0a2.4 2.4 0 1 0 -4.8 0z"/></symbol>
 </svg>
@@ -155,7 +156,7 @@
   <div class="sub" id="dcMsg" role="alert"></div>
   <div class="dlg-foot">
     <button class="btn" id="dcFolder"><span class="t">Show in folder</span></button>
-    <button class="btn" id="dcCopy"><span class="t">Copy file</span></button>
+    <button class="btn icbtn" id="dcCopy"><span class="swap"><span><span class="t">Copy file</span></span><span><span class="t">Copied</span></span></span></button>
     <span class="grow"></span>
     <button class="btn danger" id="dcDelete"><span class="t">Delete clip</span></button>
   </div>
