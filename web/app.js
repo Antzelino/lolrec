@@ -538,7 +538,8 @@ function renderOverview() {
 }
 
 function currentG() {
-  if (S.drag && S.drag.kind === "scrub" && S.drag.g != null) return S.drag.g;
+  // (a press on a marker is not a scrub until the pointer moves: the video stays where it is, and so do playhead and list)
+  if (S.drag && S.drag.kind === "scrub" && S.drag.moved && S.drag.g != null) return S.drag.g;
   return S.cur && S.cur.video ? v2g(video.currentTime || 0) : null;
 }
 function placePlayhead(g) {

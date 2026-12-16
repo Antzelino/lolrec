@@ -26,6 +26,22 @@ with sync_playwright() as p:
     # click row -> that row is the highlighted one while the lead-in plays
     row=pg.locator("#mlist2 .mrow:has-text('Zed killed you')"); row.click(); settle(pg)
     n=now(); ok(len(n)==1 and "Zed killed you" in n[0], f"clicking an event highlights it (not the previous one) during the 3 s lead-in: {n}")
+    # pressing a marker on the timeline again: while the button is down, the time under the pointer is not where the video
+    # is (a quadra kill's bar is long), so the list used to scroll to whatever is under the pointer and back
+    pg.evaluate("video.muted = true"); pg.mouse.move(700,300)
+    pos=pg.evaluate("""(() => { const k = S.hits.findIndex(h => h.m.label === 'Zed killed you'), h = S.hits[k];
+      const r = document.querySelector(`#lanes [data-k='${k}']`).getBoundingClientRect(), L = document.getElementById('lanes').getBoundingClientRect();
+      const x = (13.6 - S.v0) / (S.v1 - S.v0) * L.width; h.x1 = x + 2;     // as long as a multikill's bar: over later events
+      return [L.left + x, r.top + 5]; })()""")
+    pg.mouse.click(*pos); settle(pg); pg.evaluate("video.pause()"); settle(pg)
+    was=pg.evaluate("S.activeIdx"); n=now()
+    ok(len(n)==1 and "Zed killed you" in n[0], f"clicking a marker on the timeline highlights its event: {n}")
+    pg.evaluate("""(() => { window.__seen = new Set(); window.__look = true;
+      (function f() { window.__seen.add(S.activeIdx); if (window.__look) requestAnimationFrame(f); })(); })()""")
+    pg.mouse.move(*pos); pg.mouse.down(); pg.evaluate("new Promise(r => { let n = 8; (function f() { --n ? requestAnimationFrame(f) : r(); })(); })")
+    pg.mouse.up(); settle(pg)
+    seen=pg.evaluate("window.__look = false, [...window.__seen]"); pg.evaluate("video.pause()"); settle(pg)
+    ok(seen==[was], f"clicking the same marker again: the list stays on that event the whole time (rows it followed: {seen}, expected [{was}])")
     # scroll behaviour on a long list: shrink container to force scrolling
     pg.evaluate("document.getElementById('evwrap').style.cssText='flex:none;height:100px;min-height:0'"); pg.click("#tgOthers"); settle(pg)
     seekg(1.0); seekg(12.5); settle(pg)
@@ -92,6 +108,7 @@ with sync_playwright() as p:
     pg.evaluate("document.getElementById('evwrap').style.cssText=''"); pg.click("#tgOthers"); settle(pg); until(pg, REST)
     fs=pg.evaluate(FADE); ok((fs["up"],fs["down"])==(0,0), f"a list that fits has no fade: {fs}")
     # the same fade in the History and Clips lists (the panel squeezed so that even a single row has to scroll)
+    pg.evaluate("refreshLists = async () => {}")   # (the page's 10 s refresh would take the added rows away again)
     for tab, panel, lst in (("games","p-games","glist"), ("clips","p-clips","clist")):
         pg.click(f"#tabs [data-tab={tab}]"); pg.mouse.move(700,300)
         pg.wait_for_function(f"document.querySelector('#{lst} .item')")
