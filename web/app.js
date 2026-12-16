@@ -209,18 +209,32 @@ async function loadStorage() {
 async function refreshLists() { await loadGames(); await loadStorage(); }
 
 /* ============================================================ recorder status (when lolrec runs with its recorder) */
-let recWas = null, openTries = 0, shownN = null;
+let recWas = null, openTries = 0, shownN = null, showTries = 0, showing = false;
 async function loadStatus() {
   let s; try { s = await api("/api/status"); } catch { return; }
-  // "Game saved - click to watch it": the notification was clicked, so open that game (a window opened by that click sees
-  // the request on its first look; an older one is not acted on again)
-  if (s.show && s.show.n !== shownN) {
+  // A game was just saved, or its "Game saved" notification was clicked: that game comes to the front, as if it had been
+  // clicked in History. Each request is acted on once; one from before this window was opened only while it is fresh.
+  // (shownN: null = not looked yet, "" = looked and there was none, so whatever comes later is new however late we see it.)
+  const ask = s.show ? `${s.show.n}:${s.show.id}` : "";
+  if (!s.show) { if (shownN === null) shownN = ""; }
+  else if (ask !== shownN && !showing) {
     const fresh = shownN !== null || s.show.age < 30;
-    shownN = s.show.n;
-    if (fresh) {
-      try { await refreshLists(); } catch {}
-      if (S.games.some(g => g.id === s.show.id) && S.cur?.id !== s.show.id) await openGame(s.show.id);
-    }
+    showing = true;
+    try {
+      let done = !fresh;
+      if (fresh) {
+        try { await refreshLists(); } catch {}
+        const id = s.show.id;
+        if (S.games.some(g => g.id === id)) {
+          if ($("#dlgClip").open) $("#dlgClip").close();
+          showTab("games");
+          if (S.cur?.id !== id) await openGame(id);
+          done = S.cur?.id === id;
+          if (done) [...document.querySelectorAll("#glist .item")].find(e => e.dataset.id === id)?.scrollIntoView({block: "nearest"});
+        }
+      }
+      if (done || ++showTries >= 3) { shownN = ask; showTries = 0; }   // (lolrec may be restarting: else again at the next look)
+    } finally { showing = false; }
   }
   const box = $("#recStatus"), warn = $("#recWarn"), st = s.state;
   box.hidden = !s.recorder;

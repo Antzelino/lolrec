@@ -148,8 +148,9 @@ every point is answered (fixed, or explained why not).
 - Video time = game time + `video.offset` (median of poll clock time minus gameTime, minus the video's `rec_start`). Recording starts on the
   loading screen, so the timeline domain starts at game second 0.
 - Opening lolrec (tray, notification) always reuses an open window (`winsys._focus_viewer_window`; Windows refuses a
-  background program the foreground, so `_bring_to_front` joins the front window's input). Clicking a "Game saved"
-  notification also opens that game: `status.request_show` -> `/api/status` `show` -> app.js `loadStatus` (also on window focus).
+  background program the foreground, so `_bring_to_front` joins the front window's input). A game that was just saved opens
+  in the viewer by itself (without bringing the window up), and so does clicking its "Game saved" notification:
+  `status.request_show` -> `/api/status` `show` -> app.js `loadStatus` (also on window focus).
 - The window behaves like an app: `app.js` blocks the browser's right-click menu, shortcuts (except copy/paste/select/undo, zoom,
   F5), dragging (except clips) and drops; `winsys.prepare_window_profile` turns off Edge's selection pop-up in the window's profile.
 - The viewer has no native video controls (own Play/Mute/volume). Volume never affects exports.

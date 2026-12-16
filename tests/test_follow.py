@@ -79,7 +79,8 @@ with sync_playwright() as p:
     pg.mouse.move(700,300)
     FADE="""(() => { const w=document.getElementById('evwrap'), l=document.getElementById('mlist2'), f=p=>{ const c=getComputedStyle(w,p); return c.opacity==='1' ? Math.round(parseFloat(c.height)) : 0; };
       return {up: f('::before'), down: f('::after'), gut: getComputedStyle(w,'::after').right, bar: (l.offsetWidth-l.clientWidth)+'px'}; })()"""
-    REST="(() => { const w=document.getElementById('evwrap'); return ['::before','::after'].every(p => ['0','1'].includes(getComputedStyle(w,p).opacity)); })()"   # (the fade comes and goes in 0.15 s)
+    REST="""new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => { const w=document.getElementById('evwrap');
+      done(!w.getAnimations({subtree: true}).length && ['::before','::after'].every(p => ['0','1'].includes(getComputedStyle(w,p).opacity))); })))"""   # (the fade comes and goes in 0.15 s, and starts a frame after what causes it)
     def fades(top):
         pg.evaluate(f"document.getElementById('mlist2').scrollTo({{top: {top}, behavior: 'instant'}})"); settle(pg); until(pg, REST)
         return pg.evaluate(FADE)

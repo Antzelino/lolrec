@@ -328,6 +328,7 @@ class Session:
         best = max(multis, key=lambda m: m["tier"], default=None)
         parts = [self.result or "", f"{sc.get('kills', 0)}/{sc.get('deaths', 0)}/{sc.get('assists', 0)}" if sc else "",
                  best["label"].split(": ")[-1] if best else "", "" if self.game["video"] else "no video"]
+        status.request_show(self.id)     # the viewer opens it right away, as if it had been clicked in History
         status.notify(f"Game saved: {self._my_champion() or 'League game'}",
                       " · ".join(p for p in parts if p) + " - click to watch it.",
                       "info" if self.game["video"] else "warning", game=self.id)

@@ -18,8 +18,8 @@ Everything lolrec does, in detail. For a quick start, see the [README](../README
 lolrec records every game (every mode) by itself. It starts as soon as the game starts, on the loading screen, so the video
 covers the whole game from second 0. After the nexus falls it keeps recording while the end screen is up, and stops about a
 second after you click *Continue*, so your desktop and the client are not recorded. If the end screen stays open for
-3 minutes, it stops anyway. Replays you watch in the League client are not recorded. You get a notification when a game is
-saved; click it to watch the game.
+3 minutes, it stops anyway. Replays you watch in the League client are not recorded. When a game is saved it opens in lolrec by itself, ready to watch, and you get a
+notification; clicking that brings lolrec up.
 
 **What is in the video:** only the League window, not the rest of your screen. Windows on top of it are not in the video.
 It is recorded at the size you play at (a 1440p game in 1440p), 30 frames per second, by your graphics card (NVIDIA, AMD or

@@ -372,6 +372,18 @@ with sync_playwright() as p:
     pg.evaluate("shownN = null"); show.update(n=9, age=1.0)
     pg.evaluate("loadStatus()")
     ok(until(pg, f"S.cur && S.cur.id === '{ids[-1]}'"), "a window opened by the click opens that game too")
+    # a game that has just been saved comes to the front by itself, whatever was open: another game, the Clips tab
+    pg.unroute("**/api/status")
+    saved = {"show": None}
+    pg.route("**/api/status", lambda r: r.fulfill(json={"recorder": True, "state": "waiting", **({"show": saved["show"]} if saved["show"] else {})}))
+    pg.evaluate("shownN = null; loadStatus()"); settle(pg)
+    pg.evaluate(f"openGame('{ids[0]}')"); until(pg, f"S.cur && S.cur.id === '{ids[0]}'")
+    pg.click("#tabs button[data-tab=clips]"); settle(pg)
+    saved["show"] = {"id": ids[-1], "n": 1, "age": 3600.0}   # (the window was minimised: it only looks an hour later)
+    pg.evaluate("loadStatus()")
+    ok(until(pg, f"S.cur && S.cur.id === '{ids[-1]}'"), "a game that was just saved opens by itself, also in a window that only looks much later")
+    ok(pg.is_visible("#p-games") and pg.evaluate(f"document.querySelector('#glist .item.sel')?.dataset.id === '{ids[-1]}'"),
+       "... with History in front and that game selected, as if it had been clicked")
     b.close()
 
 print("\nconsole/page errors:", errors or "none")

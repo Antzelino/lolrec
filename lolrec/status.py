@@ -15,7 +15,7 @@ _now = {"state": None, "champion": None, "mode": None, "since": None, "warning":
 # screen) | "recording" (the game is running) | "saving" (game over, storing the video)
 
 
-_show = {"id": None, "n": 0, "at": 0.0}     # the last "show this game" request (clicking a "Game saved" notification)
+_show = {"id": None, "n": 0, "at": 0.0}     # the last "show this game" request (a game was just saved, or its notification was clicked)
 
 
 def snapshot() -> dict:
