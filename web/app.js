@@ -171,22 +171,30 @@ function fitView() { [S.v0, S.v1] = domain(); }
 function zoomed() { const [d0, d1] = domain(); return S.v1 - S.v0 < (d1 - d0) - 0.01; }
 
 /* ============================================================ games list / storage */
+let glistHtml = null;
 async function loadGames() {
   S.games = await api("/api/games");
-  $("#glist").innerHTML = S.games.map(g => {
+  const html = S.games.map(g => {
     const cls = g.result === "Win" ? "win" : g.result === "Lose" ? "lose" : "";
     const status = g.status === "recording" ? "Recording..." : g.status === "interrupted" ? "Interrupted" : (g.result || "?");
     const badge = g.bestTier >= 2 ? `<span class="badge">${esc(g.bestLabel)}${g.pentas > 1 ? " x" + g.pentas : ""}</span>` : "";
     const second = [g.mode, (g.startedAt || "").replace("T", " ").slice(0, 16), g.duration ? fmtClock(g.duration) : "", g.hasVideo ? fmtBytes(g.sizeBytes) : "no video"]
       .filter(Boolean).map(esc).join(" &middot; ");
-    return `<div class="item game${g.id === (S.cur && S.cur.id) ? " sel" : ""}" data-id="${esc(g.id)}">
+    return `<div class="item game" data-id="${esc(g.id)}">
       ${icon(g.champion || "", "champion", 44)}
       <div class="body">
         <div class="r1"><span class="champ">${esc(g.champion || "Unknown")}</span><span class="res ${cls}">${esc(status)}</span>${badge}<span class="kda">${esc(g.kda || "")}</span></div>
         <div class="r2"><span class="sub">${second}</span><span class="acts">${iconBtn("del", "bin", "Delete", " danger")}</span></div>
       </div></div>`;
   }).join("") || '<div class="item sub">No games recorded yet.</div>';
-  if (typeof refitSide === "function") refitSide();
+  // the rows are made anew only when something in them changed: made anew every 10 s, they took away a click that was
+  // being made on one of them (the row pressed was gone by the time the button came up)
+  if (html !== glistHtml || !$("#glist").childElementCount) {
+    glistHtml = html; $("#glist").innerHTML = html;
+    if (typeof refitSide === "function") refitSide();
+  }
+  const id = S.cur && S.cur.id;
+  document.querySelectorAll("#glist .item").forEach(e => e.classList.toggle("sel", e.dataset.id === id));
 }
 
 function setMeter(el, frac) {
@@ -209,10 +217,19 @@ async function loadStorage() {
 
 async function refreshLists() { await loadGames(); await loadStorage(); }
 
-/* ============================================================ recorder status (when lolrec runs with its recorder) */
-let recWas = null, openTries = 0, shownN = null, showTries = 0, showing = false;
-async function loadStatus() {
-  let s; try { s = await api("/api/status"); } catch { return; }
+/* ============================================================ recorder status (when lolrec runs with its recorder)
+   lolrec sends it the moment it changes (an event stream that the browser keeps open, and opens again by itself after
+   lolrec restarts); loadStatus() looks once (when the window comes to the front). One at a time, in the order they came. */
+let recWas = null, openTries = 0, shownN = null, showTries = 0, showing = false, statusQueue = Promise.resolve();
+const gotStatus = s => (statusQueue = statusQueue.then(() => useStatus(s)).catch(() => {}));
+async function loadStatus() { let s; try { s = await api("/api/status"); } catch { return; } return gotStatus(s); }
+function followStatus() {
+  const es = new EventSource("/api/status/events");
+  es.onmessage = e => { let s; try { s = JSON.parse(e.data); } catch { return; } gotStatus(s); };
+  // (the browser opens it again by itself when the connection is lost, but not after an error answer: then this does)
+  es.onerror = () => { if (es.readyState === EventSource.CLOSED) setTimeout(followStatus, 3000); };
+}
+async function useStatus(s) {
   // A game was just saved, or its "Game saved" notification was clicked: that game comes to the front, as if it had been
   // clicked in History. Each request is acted on once; one from before this window was opened only while it is fresh.
   // (shownN: null = not looked yet, "" = looked and there was none, so whatever comes later is new however late we see it.)
@@ -385,7 +402,7 @@ function renderList() {
     ${markerIcons(m, 22) || '<span class="icons"></span>'}
     <span class="lb">${esc(m.label)}</span>
     ${S.cur.video ? '<button class="btn sm cut" data-cut title="Make a clip around this"><span class="t">Clip</span></button>' : ""}</div>`).join("");
-  S.activeIdx = -2; S.needsCenter = true;
+  S.activeIdx = -2; S.needsCenter = true; wake();
 }
 
 /* ------------------------------------------------ "now playing" event, like live captions
@@ -461,8 +478,8 @@ evList.addEventListener("scroll", () => updateFollowBtn(), {passive: true});
 // "over the list" includes the Follow video button floating on it: counted on the list alone, pointing at the button was
 // leaving the list, so (more than 6 s after a scroll, video playing) the button hid, the pointer was over the list again,
 // the button came back, and so on - a fast flicker
-$("#evwrap").addEventListener("mouseenter", () => listHover = true);
-$("#evwrap").addEventListener("mouseleave", () => { listHover = false; });
+$("#evwrap").addEventListener("mouseenter", () => { listHover = true; wake(); });
+$("#evwrap").addEventListener("mouseleave", () => { listHover = false; wake(); });
 const userScrolled = () => { manualUntil = performance.now() + 6000; };
 evList.addEventListener("wheel", userScrolled, {passive: true});
 evList.addEventListener("touchmove", userScrolled, {passive: true});
@@ -612,7 +629,7 @@ function clipHandleAt(cx) {
 
 function scrubTo(g) {
   if (!S.cur || !S.cur.video) return;
-  S.drag.g = g; scrubTarget = frameCenter(g + offset()); placePlayhead(g);
+  S.drag.g = g; scrubTarget = frameCenter(g + offset()); placePlayhead(g); wake();
 }
 
 tl.addEventListener("pointerdown", e => {
@@ -771,7 +788,18 @@ function stepFrame(dir) {
   video.currentTime = Math.max(0, (k + dir + 0.5) / f);
 }
 
+/* The playhead, the highlighted event and the clock follow the video: at every frame while something moves (the video
+   plays or jumps, the timeline is dragged), else a few times a second. (At every frame all the time, lolrec's window cost
+   about 1.5% of a processor core just being on screen - next to a game, on a second monitor.) */
+let tickFrame = 0, tickTimer = 0;
+function nextTick(moving) {
+  if (moving) { clearTimeout(tickTimer); tickTimer = 0; if (!tickFrame) tickFrame = requestAnimationFrame(tick); }
+  else if (!tickFrame && !tickTimer) tickTimer = setTimeout(tick, 250);
+}
+const wake = () => nextTick(true);
+for (const type of ["play", "seeking", "seeked", "pause", "loadedmetadata"]) video.addEventListener(type, wake);
 function tick() {
+  tickFrame = tickTimer = 0;
   if (S.cur && S.cur.video) {
     if (scrubTarget != null && !video.seeking) { video.currentTime = scrubTarget; scrubTarget = null; }
     let g = currentG();
@@ -787,7 +815,7 @@ function tick() {
     const txt = `Game ${fmtClock(g > -0.05 ? Math.max(0, g) : g, 2)} · Video ${fmtClock(video.currentTime || 0, 2)} · ${fps().toFixed(fps() % 1 ? 2 : 0)} FPS`;
     if (txt !== lastClock) { lastClock = txt; $("#clock").textContent = txt; }
   } else if (S.cur && lastClock !== "x") { lastClock = "x"; $("#clock").textContent = "No video - events are shown on game time"; }
-  requestAnimationFrame(tick);
+  nextTick(S.cur && S.cur.video && (!video.paused || video.seeking || S.drag || scrubTarget != null));
 }
 
 /* ============================================================ behave like an app, not a web page
@@ -1334,9 +1362,9 @@ $("#stSave").onclick = async () => {
   syncControls();
   await refreshLists(); loadClips();
   if (S.games.length) await openGame(S.games[0].id);
-  requestAnimationFrame(tick);
+  wake();
   setInterval(() => { if (!document.hidden) refreshLists().catch(() => {}); }, 10000);
-  loadStatus(); setInterval(() => { if (!document.hidden) loadStatus(); }, 3000);
+  followStatus();
   addEventListener("focus", () => loadStatus());      // (brought to the front by a notification click: act at once)
   api("/api/move").then(m => moveRunning(m) && followMove()).catch(() => {});   // (a move started before the page was opened)
 })();

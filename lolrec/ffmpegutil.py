@@ -9,6 +9,9 @@ import subprocess
 from .config import BUNDLE, FROZEN
 
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # no flashing console windows on Windows
+# Making a clip is heavy processor work (libx264) that may happen while a game is played: below normal, the game comes
+# first (with nothing else to do, the processor still gives the clip all it has)
+_BELOW_NORMAL = getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
 _cached = None
 
 _PROGRESS_KEYS = {"frame", "fps", "bitrate", "total_size", "dup_frames", "drop_frames", "speed", "progress",
@@ -61,13 +64,16 @@ def probe(path) -> dict:
 
 
 def run_ffmpeg(args, total_seconds=None, on_progress=None) -> None:
-    """Run ffmpeg; call on_progress(0..1) while it encodes. Raises RuntimeError with ffmpeg's message."""
+    """Run ffmpeg (below normal priority, and tied to lolrec: it ends if lolrec does); call on_progress(0..1) while it
+    encodes. Raises RuntimeError with ffmpeg's message."""
+    from .capture import _bind_to_job      # (capture imports this module)
     ff = find_ffmpeg()
     if not ff:
         raise RuntimeError("ffmpeg was not found - restart lolrec (Quit in its tray menu, then start it again): it installs a copy automatically.")
     cmd = [ff, "-hide_banner", "-loglevel", "error", "-nostdin", "-progress", "pipe:1", "-nostats", *args]
     p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                         errors="replace", creationflags=_NOWIN)
+                         errors="replace", creationflags=_NOWIN | _BELOW_NORMAL)
+    _bind_to_job(p)
     tail = []
     for line in p.stdout:
         line = line.strip()

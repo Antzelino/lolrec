@@ -50,6 +50,16 @@ with sync_playwright() as p:
     ok(True, "all champion icons loaded (served through our server)")
     ok(pg.evaluate("document.querySelector('#titleIcon .ic')?.getBoundingClientRect().width") == 44, "the game header shows the champion icon too")
     pg.screenshot(path=str(SHOTS / "ui_history.png"))
+    # the list is looked at again every 10 s: a click on a row at that moment still opens the game. (The rows were made anew
+    # every time, and the browser dropped a click whose row was gone when the button came up.) Also right after another game
+    # was opened, when only which row is selected has changed.
+    for i in (1, 0):
+        r = pg.locator("#glist .item.game").nth(i); want = r.get_attribute("data-id"); box = r.locator(".champ").bounding_box()
+        pg.mouse.move(box["x"] + 5, box["y"] + 5); pg.mouse.down()
+        pg.evaluate("loadGames()")       # (what the 10 s timer does)
+        pg.mouse.up(); until(pg, "id => S.cur && S.cur.id === id", want); settle(pg)
+        ok(pg.evaluate("S.cur && S.cur.id") == want and pg.locator("#glist .item.sel").get_attribute("data-id") == want,
+           f"a click on a History row while the list is looked at again opens that game, and selects its row ({want})")
 
     # events under the timeline: icons for who/what; readable monster names
     pg.click("#glist .item.game >> nth=0"); settle(pg)

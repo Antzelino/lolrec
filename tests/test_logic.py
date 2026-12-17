@@ -253,5 +253,78 @@ ok(restart_for(app_module.HANDLE_LIMIT + 1, idle_after=5) == [(app_module.EXIT_R
 ok(restart_for(app_module.HANDLE_LIMIT + 1, idle_after=None) == [], "... never while a game is on")
 ok(restart_for(app_module.HANDLE_LIMIT - 1, idle_after=0) == [], "... and not for fewer")
 
+# ---------------------------------------------------------------- icons: one slow download holds up no other icon
+# (It held all of them: a picture already on disk waited until another one had come from Riot, or given up after 8 s.)
+from lolrec import icons, names as names_mod      # noqa: E402
+
+slow_started, release = threading.Event(), threading.Event()
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(40)
+
+
+class Answer:
+    def __init__(self, data):
+        self.data = data
+        self.content = data if isinstance(data, bytes) else b""
+
+    def json(self):
+        return self.data
+
+
+def fake_get(url, **kw):
+    if url.endswith("/api/versions.json"):
+        return Answer(["1.0"])
+    if url.endswith("/data/en_US/champion.json"):
+        return Answer({"data": {c: {"id": c, "name": c} for c in ("Ahri", "Zed", "Lux", "Ornn")}})
+    if url.endswith("/Lux.png") or url.endswith(names_mod.GAME_PICTURES["turret-red"]):
+        slow_started.set()           # Riot answers slowly for this one...
+        if not release.wait(60):
+            raise TimeoutError("never released")
+    return Answer(PNG)
+
+
+icons._get = fake_get
+BASE_URL = "http://riot.invalid"
+ok(icons.champion_icon("Ahri", BASE_URL) is not None and icons.game_picture("turret-blue", BASE_URL) is not None,
+   "icons: Ahri's and the blue turret's are downloaded and kept")
+slow = [threading.Thread(target=icons.champion_icon, args=("Lux", BASE_URL)),
+        threading.Thread(target=icons.game_picture, args=("turret-red", BASE_URL))]
+for t in slow:
+    t.start()
+ok(slow_started.wait(20), "icons: a slow download is under way (Lux)")
+got = {}
+others = threading.Thread(target=lambda: got.update(ahri=icons.champion_icon("Ahri", BASE_URL), zed=icons.champion_icon("Zed", BASE_URL),
+                                                    blue=icons.game_picture("turret-blue", BASE_URL),
+                                                    minion=icons.game_picture("minion-melee-blue", BASE_URL)))
+others.start()
+others.join(20)
+ok(not others.is_alive() and all(got.get(k) for k in ("ahri", "zed", "blue", "minion")) and not release.is_set(),
+   f"icons: while it is still coming, a kept icon is served and other ones are downloaded ({sorted(k for k, v in got.items() if v)})")
+release.set()
+for t in [*slow, others]:
+    t.join(20)
+ok((icons.CACHE / "champion" / "Lux.png").is_file() and (icons.CACHE / "game" / "turret-red.png").is_file(),
+   "icons: and the slow ones arrive too")
+
+# ---------------------------------------------------------------- "Show in folder" with a comma in the path
+# (Explorer takes a comma as the end of the path: "X:\Videos, games\a.mp4" opened This PC, nothing selected. In quotes,
+# measured on this PC, the folder opens with the file selected - also with spaces, commas, ; = ' % ( ) in the names.)
+from lolrec import clips as clips_mod      # noqa: E402
+ok(clips_mod.reveal_command(r"X:\Videos, games\clips\Penta, finally.mp4") == r'explorer /select,"X:\Videos, games\clips\Penta, finally.mp4"',
+   "Show in folder: Explorer gets the whole path in quotes, commas and all")
+
+# ---------------------------------------------------------------- the viewer hears of the recorder's changes at once
+# (it asked every 3 s: a game that was just saved took up to 3 s to show up)
+seq = status_mod.snapshot()["seq"]
+ok(status_mod.wait_change(seq, 0.05) == seq, "status: with nothing new, a page waiting for news waits")
+woke = {}
+waiter = threading.Thread(target=lambda: woke.update(seq=status_mod.wait_change(seq, 30), at=time.monotonic()))
+waiter.start()
+changed_at = time.monotonic()
+status_mod.set_state("loading")
+waiter.join(30)
+ok(woke.get("seq") == status_mod.snapshot()["seq"] != seq and woke["at"] - changed_at < 10,
+   f"status: a change wakes it at once ({(woke.get('at', 0) - changed_at) * 1000:.0f} ms)")
+status_mod.set_state(None)
+
 print(f"{res.count(True)} passed, {res.count(False)} failed")
 raise SystemExit(1 if False in res else 0)

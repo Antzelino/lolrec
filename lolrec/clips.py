@@ -389,13 +389,21 @@ def delete_clip(cfg, cid: str) -> bool:
 
 # ------------------------------------------------------------------ OS helpers
 
+def reveal_command(path) -> str:
+    """Explorer's command line that opens the folder with this file selected. The path goes in quotes, always: Explorer
+    takes a comma as the end of it ("X:\\Videos, games\\a.mp4" opened This PC instead). (Not SHOpenFolderAndSelectItems:
+    with another file manager set up for folders, e.g. File Pilot, it opens that one, cannot select the file and gives up
+    after 20 s.)"""
+    return f'explorer /select,"{Path(path)}"'
+
+
 def reveal(path: Path) -> None:
     """Show a file in Explorer (Finder / file manager elsewhere)."""
     path = Path(path)
     if test_desktop("reveal", path):
         return
     if sys.platform.startswith("win"):
-        subprocess.Popen(["explorer", "/select,", str(path)])
+        subprocess.Popen(reveal_command(path))
     elif sys.platform == "darwin":
         subprocess.Popen(["open", "-R", str(path)])
     else:

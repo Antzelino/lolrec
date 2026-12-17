@@ -12,6 +12,16 @@ with sync_playwright() as p:
     errs=[]; pg.on("pageerror",lambda e:errs.append(str(e)))
     pg.goto(BASE + "/"); pg.wait_for_function("document.querySelectorAll('#mlist2 .mrow').length>5 && document.getElementById('video').readyState>=1")
     pg.evaluate("document.getElementById('video').pause()")
+    # the playhead, the highlighted event and the clock follow the video at every frame only while it plays (or jumps, or
+    # is dragged): drawn at every frame all the time, the window cost ~1.5% of a processor core just being on screen
+    pg.evaluate("""(() => { window.__frames = 0; const raf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = cb => { if (cb === tick) window.__frames++; return raf(cb); }; })()""")
+    settle(pg)
+    idle = pg.evaluate("(async () => { const n = window.__frames; await new Promise(r => setTimeout(r, 1000)); return window.__frames - n; })()")
+    playing = pg.evaluate("""(async () => { const v = document.getElementById('video'); v.muted = true; await v.play();
+      const n = window.__frames; await new Promise(r => setTimeout(r, 500)); v.pause(); return window.__frames - n; })()""")
+    settle(pg)
+    ok(idle == 0 and playing > 0, f"while nothing moves, no frame is drawn for the playhead ({idle} in 1 s); while the video plays, every one is ({playing} in 0.5 s)")
     def seekg(g): pg.evaluate(f"(() => {{ const v=document.getElementById('video'); v.currentTime = {g} + S.cur.video.offset + 0.01; }})()"); settle(pg)
     now=lambda: pg.eval_on_selector_all("#mlist2 .mrow.now", "e=>e.map(x=>x.innerText.replace(/\\s+/g,' '))")
     seekg(0.5); ok(now()==[], "before the first event nothing is highlighted")

@@ -63,9 +63,10 @@ def play_game():
 
 
 def shows(pg, text, timeout=30000):
-    """Wait until the viewer's status line says `text`; the page is asked to look now rather than at its next 3 s poll."""
-    pg.wait_for_function("t => (loadStatus(), document.querySelector('#recText').textContent.includes(t))", arg=text,
-                         polling=150, timeout=timeout)
+    """Wait until the viewer's status line says `text`. The page is not asked to look: lolrec tells it of every change
+    the moment it happens (it used to ask every 3 s, and nothing asks any more), also after lolrec has restarted."""
+    pg.wait_for_function("t => document.querySelector('#recText').textContent.includes(t)", arg=text, polling=150,
+                         timeout=timeout)
 
 
 def foot(pg, name):
@@ -78,6 +79,8 @@ try:
     with sync_playwright() as p:
         b = p.chromium.launch()
         pg = b.new_page(viewport={"width": 1500, "height": 1000})
+        asked = []      # the page asking for the status (it did every 3 s: now lolrec tells it, see shows())
+        pg.on("request", lambda r: asked.append(r.url) if r.url.endswith("/api/status") else None)
         pg.goto(BASE)
         pg.wait_for_function("document.querySelector('#recText').textContent.includes('waiting for a game')")
         ok(pg.locator("#recStatus").is_visible() and pg.locator("#recWarn").is_hidden(),
@@ -114,6 +117,7 @@ try:
         shown = until(pg, "document.querySelector('#title').textContent.includes(\"Kai'Sa\")", timeout=30000)
         state = "({open: S.cur && S.cur.id, listed: S.games.length, recorder: recWas, message: document.querySelector('#toast').textContent})"
         ok(shown, "the viewer showed the new game as soon as it was saved (it had none open)" + ("" if shown else f": {pg.evaluate(state)}"))
+        ok(len(asked) <= 1, f"the page followed the recorder through a whole game and a restart without asking ({len(asked)} times)")
         # (the browser suites play a stand-in video: this is the one the app's own recorder just made, served by the app. The
         # page may have started on it just as the app restarted for the code change, which cuts the video off: afresh)
         pg.reload()

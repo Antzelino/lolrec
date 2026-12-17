@@ -8,7 +8,6 @@ the viewer simply shows the champion's initials, or a drawn symbol, instead.
 """
 from __future__ import annotations
 
-import json
 import re
 import threading
 import time
@@ -17,10 +16,14 @@ import requests
 
 from .config import DATA
 from .names import GAME_PICTURES
-from .util import log, short_error
+from .util import log, read_json, short_error, write_json_atomic
 
 CACHE = DATA / "cache"
-_LOCK = threading.Lock()
+# A picture that is on disk already is served at once. Downloading one waits only for another request downloading the
+# same picture (it then finds it on disk), never for the others: one slow download used to hold up every icon of the page.
+_LOCKS: dict = {}
+_LOCKS_LOCK = threading.Lock()
+_INDEX_LOCK = threading.Lock()   # (Riot's champion list is fetched by one request at a time)
 _failed: dict = {}            # name -> time of the last failed attempt (do not hammer the network)
 FAIL_RETRY_SECONDS = 600
 INDEX_MAX_AGE = 7 * 24 * 3600
@@ -36,10 +39,14 @@ def _get(url: str, **kw):
     return r
 
 
+def _lock(key: str) -> threading.Lock:
+    with _LOCKS_LOCK:
+        return _LOCKS.setdefault(key, threading.Lock())
+
+
 def _load_index() -> dict:
-    f = CACHE / "champions.json"
     try:
-        return json.loads(f.read_text(encoding="utf-8"))
+        return read_json(CACHE / "champions.json")      # (waits a moment while another request replaces it)
     except Exception:
         return {}
 
@@ -54,9 +61,7 @@ def _refresh_index(base: str) -> dict:
         byname.setdefault(_norm(champ["id"]), champ["id"])
     idx = {"version": version, "fetched": time.time(), "byname": byname}
     CACHE.mkdir(parents=True, exist_ok=True)
-    tmp = CACHE / "champions.json.tmp"
-    tmp.write_text(json.dumps(idx), encoding="utf-8")
-    tmp.replace(CACHE / "champions.json")
+    write_json_atomic(CACHE / "champions.json", idx)    # (other requests may be reading it)
     return idx
 
 
@@ -65,7 +70,10 @@ def champion_icon(name: str, base: str):
     key = _norm(name)
     if not key:
         return None
-    with _LOCK:
+    cid = _load_index().get("byname", {}).get(key)
+    if cid and (CACHE / "champion" / f"{cid}.png").is_file():
+        return CACHE / "champion" / f"{cid}.png"
+    with _lock("champion:" + key):
         if time.time() - _failed.get(key, 0) < FAIL_RETRY_SECONDS:
             return None
         try:
@@ -77,18 +85,22 @@ def champion_icon(name: str, base: str):
                 if cached.is_file():
                     return cached
             if not idx or stale or not cid:   # unknown champion or old list -> look again (a new champion?)
-                idx = _refresh_index(base.rstrip("/"))
+                with _INDEX_LOCK:
+                    newer = _load_index()
+                    # (unless another request fetched it while this one waited)
+                    idx = newer if newer.get("fetched") != idx.get("fetched") else _refresh_index(base.rstrip("/"))
                 cid = idx["byname"].get(key)
             if not cid:
                 _failed[key] = time.time()
                 return None
             out = CACHE / "champion" / f"{cid}.png"
-            if not out.is_file():
-                out.parent.mkdir(parents=True, exist_ok=True)
-                png = _get(f"{base.rstrip('/')}/cdn/{idx['version']}/img/champion/{cid}.png").content
-                tmp = out.with_suffix(".tmp")
-                tmp.write_bytes(png)
-                tmp.replace(out)
+            with _lock("file:" + cid):           # (two names can be the same champion: "Wukong", "MonkeyKing")
+                if not out.is_file():
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    png = _get(f"{base.rstrip('/')}/cdn/{idx['version']}/img/champion/{cid}.png").content
+                    tmp = out.with_suffix(".tmp")
+                    tmp.write_bytes(png)
+                    tmp.replace(out)
             return out
         except Exception:
             _failed[key] = time.time()
@@ -101,8 +113,10 @@ def game_picture(name: str, base: str):
     if name not in GAME_PICTURES:
         return None
     out = CACHE / "game" / f"{name}.png"
+    if out.is_file():
+        return out
     key = "game:" + name
-    with _LOCK:
+    with _lock(key):
         if out.is_file():
             return out
         if time.time() - _failed.get(key, 0) < FAIL_RETRY_SECONDS:

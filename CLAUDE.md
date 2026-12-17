@@ -113,8 +113,14 @@ every point is answered (fixed, or explained why not).
   and after each saved game (never mid-game), once per level; the same marks as the Settings drive note.
 - `lolrec/clips.py`, `ffmpegutil.py` - frame-accurate clip export (ffmpeg bundled via imageio-ffmpeg). Balanced/Best are CRF with a
   bitrate ceiling taken from that stretch of the recording; "fit under N MB" is a limit, not a goal (two-pass only if needed).
+  `run_ffmpeg` runs at below normal priority (a clip can be made while a game is played) and in lolrec's job (it ends with lolrec).
+  "Show in folder" is `explorer /select,"<path>"` with the path always in quotes (unquoted, a comma ends it: This PC opened).
+  Not `SHOpenFolderAndSelectItems`: the owner uses File Pilot for folders, and it then opens File Pilot without selecting the
+  file and gives up after 20 s (E_ABORT).
 - `lolrec/icons.py` - champion icons from Riot Data Dragon, and turret/minion/monster pictures from Community Dragon (fan-run
   copy of the game's files; Data Dragon has none), cached in `cache/` by the server (the browser never contacts Riot).
+  A picture on disk is served without waiting; a download waits only for one of the same picture (one slow download used to
+  hold up every icon, also those on disk).
   Nothing of Riot's is kept in the repo. `py tests/check_cdragon.py` (by hand, needs the internet) checks the paths still exist.
 - `lolrec/config.py` - defaults + migration (`CONFIG_VERSION`). `config.json` (in the data folder) is the user's file: never commit or overwrite it.
   It holds only what differs from `DEFAULTS` (plus `library_dir`), so changed defaults reach everyone; an empty `clips_dir`
@@ -150,7 +156,12 @@ every point is answered (fixed, or explained why not).
 - Opening lolrec (tray, notification) always reuses an open window (`winsys._focus_viewer_window`; Windows refuses a
   background program the foreground, so `_bring_to_front` joins the front window's input). A game that was just saved opens
   in the viewer by itself (without bringing the window up), and so does clicking its "Game saved" notification:
-  `status.request_show` -> `/api/status` `show` -> app.js `loadStatus` (also on window focus).
+  `status.request_show` -> `show` in the status -> app.js `useStatus`. The page hears of every status change at once: it keeps
+  the event stream `/api/status/events` open (`status.wait_change`; the browser reconnects by itself after a restart), and
+  `loadStatus()` looks once (on window focus; tests call it too). There is no polling of the status any more.
+- The page's frame loop (`tick` in app.js: playhead, highlighted event, clock) runs at every frame only while the video plays,
+  seeks or is dragged, else every 250 ms; `wake()` starts frames. (At every frame always, the window cost ~1.5% of a core just
+  being on screen.) The History list is rebuilt only when its rows changed (rebuilt every 10 s, it ate clicks).
 - The window behaves like an app: `app.js` blocks the browser's right-click menu, shortcuts (except copy/paste/select/undo, zoom,
   F5), dragging (except clips) and drops; `winsys.prepare_window_profile` turns off Edge's selection pop-up in the window's profile.
 - The viewer has no native video controls (own Play/Mute/volume). Volume never affects exports.

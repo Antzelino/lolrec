@@ -21,6 +21,12 @@ ok((lib / (g[2]["id"] + ".mp4")).exists(), "nothing was deleted by the refused r
 ok(requests.get(B + "/api/games/..%2F..%2Fconfig.json").status_code == 404, "path traversal -> 404")
 ok(requests.delete(B + "/api/games/..", headers=H).status_code in (404, 405), "delete '..' refused")
 
+# --- what the recorder does reaches the page the moment it changes: a stream the page keeps open (it asked every 3 s)
+with requests.get(B + "/api/status/events", stream=True, timeout=(2, 30)) as r:
+    first = next((json.loads(ln[6:]) for ln in r.iter_lines(decode_unicode=True) if ln.startswith("data: ")), None)
+ok(r.headers.get("Content-Type", "").startswith("text/event-stream") and first and first["app"] == "lolrec" and "seq" in first
+   and first["recorder"] is False, f"the status stream sends the status straight away (this viewer has no recorder): {first}")
+
 # --- names + icons
 mk = requests.get(f"{B}/api/games/{g[0]['id']}").json()["markers"]
 deaths = [m["label"] for m in mk if m["type"] == "death"]
@@ -136,6 +142,11 @@ st = requests.get(B + "/api/settings").json()
 ok(st["clips_dir"] == "" and st["library_dir"] == str(lib), f"the clips folder is not fixed: {st['clips_dir']!r}")
 requests.post(B + "/api/settings", headers=H, json={"clips_dir": str(lib / "clips")})
 ok("clips_dir" not in json.loads(cf.read_text(encoding="utf-8")), "choosing the usual place does not fix it either")
+# a folder pasted from Explorer's "Copy as path" comes in quotes: it is that folder (it was a folder that "cannot be written")
+fo = requests.get(B + "/api/folders", params={"library_dir": f'"{lib}"', "clips_dir": ""}).json()
+r = requests.post(B + "/api/settings", headers=H, json={"library_dir": f' "{lib}" '})
+ok(fo["plan"] is None and r.status_code == 200 and r.json()["library_dir"] == str(lib),
+   f"a folder pasted in quotes (Explorer's Copy as path) is that folder: {fo['plan']}, {r.status_code} {r.json().get('library_dir', r.json())}")
 other = PROJ / "other games"
 
 

@@ -114,7 +114,8 @@ copy of the game's files). lolrec downloads each once and keeps it. Offline, a c
    - *Best*: at most about a quarter bigger. A clip can't look better than the recording.
    - *Fit under N MB*: a limit, for example for Discord. You get the *Best* clip if it is small enough, otherwise it is squeezed to fit.
 
-Clips start and end on exactly the frames you chose. They appear in the **Clips** tab, where you can play, rename and delete
+Clips start and end on exactly the frames you chose. You can make one while you play: the game gets the processor first, the
+clip whatever it leaves. Clips appear in the **Clips** tab, where you can play, rename and delete
 them. **Copy file** puts the clip on the clipboard (the button shows it worked): press Ctrl+V in Discord, WhatsApp Web and so on. **Show in folder** opens it
 in Explorer.
 

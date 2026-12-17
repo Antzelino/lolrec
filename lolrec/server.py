@@ -2,6 +2,7 @@
 
 Runs inside the lolrec app (lolrec/app.py), next to the recorder; `py viewer.py` runs it on its own.
 """
+import json
 import logging
 import os
 import socket
@@ -97,10 +98,34 @@ def favicon():
     return resp
 
 
+def _status_now() -> dict:
+    return status.snapshot() | {"app": "lolrec", "pid": os.getpid(), "version": version.version()}
+
+
 @app.get("/api/status")
 def api_status():
     """What the recorder is doing (state None = this viewer runs without the recorder, e.g. `py viewer.py`)."""
-    return jsonify(status.snapshot() | {"app": "lolrec", "pid": os.getpid(), "version": version.version()})
+    return jsonify(_status_now())
+
+
+STATUS_QUIET = 20.0     # seconds: a stream says it is still there at least this often (a closed page is noticed so)
+
+
+@app.get("/api/status/events")
+def api_status_events():
+    """The same as /api/status, sent again the moment it changes, for as long as the page keeps this open (an
+    "event stream": a game that was just saved shows up at once; the page reconnects by itself after a restart)."""
+    def stream():
+        yield "retry: 1000\n\n"        # (after a restart, look again within a second)
+        seen = None
+        while True:
+            if status.wait_change(seen, STATUS_QUIET) == seen:
+                yield ": still here\n\n"
+                continue
+            now = _status_now()
+            seen = now["seq"]
+            yield f"data: {json.dumps(now)}\n\n"
+    return Response(stream(), mimetype="text/event-stream", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/config")
@@ -360,12 +385,18 @@ def api_settings_get():
     })
 
 
+def _typed_folder(v):
+    """A folder as typed or pasted in Settings. Explorer's "Copy as path" puts it in quotes (which no folder name can have):
+    taken as it was, that was a folder that "cannot be written"."""
+    return None if v is None else str(v).strip().strip('"').strip()
+
+
 @app.get("/api/folders")
 def api_folders():
     """For Settings > Storage while you type or browse: the free space where the folders would be, and what saving them
     would move there."""
     c = cfg()
-    lib_v, clips_v = request.args.get("library_dir"), request.args.get("clips_dir")
+    lib_v, clips_v = _typed_folder(request.args.get("library_dir")), _typed_folder(request.args.get("clips_dir"))
     lib, clips = move.targets(c, lib_v or None, clips_v)
     out = {"drives": {"games": move.disk(lib), "clips": move.disk(clips)}, "move": move.status_now(), "plan": None}
     if not (same_folder(lib, c["library_dir"]) and same_folder(clips, c["clips_dir"])):
@@ -388,7 +419,7 @@ def api_settings_set():
     try:
         for key, what in (("library_dir", "Games folder"), ("clips_dir", "Clips folder")):
             if key in b:
-                v = str(b[key]).strip()
+                v = _typed_folder(b[key])
                 if not v and key == "library_dir":
                     raise ValueError(f"{what} cannot be empty")
                 if v:
