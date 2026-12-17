@@ -31,7 +31,12 @@ every point is answered (fixed, or explained why not).
   window (found by process name with ctypes) -> hardware H.264 (NVENC -> AMF -> QSV -> libx264; the one that worked is
   remembered in `cache/encoder.txt`) -> `video.mkv`. Sound: only the game's own - Windows 10 2004+ "process loopback" of League's process tree (`lolrec/procaudio.py`,
   ctypes/COM, no package; the target is the owner of the filmed window), **32-bit float** -> `lolrec/soundfix.py` -> a second
-  ffmpeg -> `audio.mka`, padded with silence by the clock (Windows sends nothing while it is silent). No fallback to the speakers: if it
+  ffmpeg -> `audio.mka`. Every piece is put where Windows' own time stamp says (the same clock as `time.monotonic()`), so a
+  piece read late, lost, or after a reopening keeps its place; silence Windows does not send is filled in by the clock,
+  `SOUND_FILL_BEHIND` (0.25 s) behind it. The reading thread runs at time-critical priority: at normal priority a busy PC (a
+  full test run) made it read up to 0.2 s late, and the sound ended up to 0.17 s out of step with holes (Dec 2026,
+  `test_mend.py` reproduces it). Each reopening leaves ~40 ms (switch + ~30 ms of silence a new capture starts with); tried and
+  no help: reading the old capture after Stop, starting the new one before the old is released (Windows refuses). No fallback to the speakers: if it
   fails, `Capture.audio_problem` says why, the game is saved without sound and the viewer shows a warning.
   **Windows' per-program capture breaks up once it has been open a while** (found Dec 2026, reproduced with a test tone, no game):
   Windows hands the sound over on the PC's clock, the program produces it on the playback device's. When the two have drifted

@@ -62,6 +62,9 @@ TIDY = True                  # tests: False keeps the raw picture and sound afte
 # capture is opened anew in time, see procaudio), and the capture is opened anew at once.
 BREAKUP_SECONDS = 5.0
 BREAKUP_GAPS = 5
+# Windows hands nothing over while the game is silent, so the sound file is kept going with the clock - this many seconds
+# behind it: a piece that is only read late (Windows keeps 0.2 s for us) still finds its own place, by its time stamp.
+SOUND_FILL_BEHIND = 0.25
 
 
 class CaptureError(Exception):
@@ -396,6 +399,8 @@ class Capture:
             out += f"; capture opened anew {s.renewals} times"
         if s.renew_problem:
             out += f"; WARNING: opening the capture anew failed ({s.renew_problem})"
+        if s.raised is False:
+            out += "; WARNING: it is read at normal priority (could not be raised): on a busy PC it can come too late"
         m = self._mender
         if m is not None:
             if m.mended:
@@ -799,7 +804,7 @@ class Capture:
         log(f"Capture: asking Windows for the sound of process {pid}.")
         sound = ProcessSound(pid)
         try:
-            sound.start(q.put)
+            sound.start(lambda data, when: q.put((data, when)))
         except OSError as e:
             self.audio_problem = str(e)
             return None
@@ -829,6 +834,9 @@ class Capture:
         written = 0                   # sample frames given to the mender (and on to ffmpeg) so far
         mender = self._mender = Mender()     # (hands the sound on a quarter of a second later; its length is unchanged)
         looked, holes = t0, 0         # when the sound was last checked for breaking up, and the holes there were then
+        behind = SOUND_FILL_BEHIND if sound is not None else 0.0     # (no sound to wait for: silence in step with the clock)
+        near = rate // 500            # (2 ms: closer than that to where it belongs, a piece just goes on where the last ended)
+        ended = None                  # when the recording was stopped
         try:
             while True:
                 if sound is not None and time.monotonic() - looked >= BREAKUP_SECONDS:
@@ -837,24 +845,40 @@ class Capture:
                         sound.renew()
                     looked, holes = time.monotonic(), mender.mended
                 try:
-                    data = q.get(timeout=0.02)
+                    data, when = q.get(timeout=0.02)
                 except queue.Empty:
-                    data = None
+                    data = when = None
                 if data is not None:
-                    proc.stdin.write(mender.add(data))
-                    written += len(data) // bpf
                     self._heard += len(data) // bpf
-                elif sound is None or not sound.renewing:      # (being opened anew, it fills in the time itself)
+                    if when is not None:
+                        # where Windows' time stamp puts this piece, however late it was read: the time before it that
+                        # nothing came for (a silence, the capture being opened anew, a lost piece) is silence, and a part
+                        # of it that is already written (filled in for a silence, or before the start) is left out
+                        at = round((when - t0) * rate)
+                        if at > written + near:
+                            proc.stdin.write(mender.add(bytes((at - written) * bpf)))
+                            written = at
+                        elif at < written - near:
+                            data = data[(written - at) * bpf:]
+                    if data:
+                        proc.stdin.write(mender.add(data))
+                        written += len(data) // bpf
+                else:
                     # Windows sends nothing while it is silent: fill the gap so the sound stays in step with the clock
-                    gap = int((time.monotonic() - t0) * rate) - written
+                    gap = int((time.monotonic() - t0 - behind) * rate) - written
                     if gap >= rate // 25:
                         proc.stdin.write(mender.add(bytes(gap * bpf)))
                         written += gap
                 if self._stop.is_set():
+                    ended = ended or time.monotonic()
                     if sound is not None:
                         sound.stop()          # no more sound arrives; write what is still waiting, then finish
                     if q.empty():
                         break
+            gap = int((ended - t0) * rate) - written       # (silent up to the end of the recording)
+            if gap > 0:
+                proc.stdin.write(mender.add(bytes(gap * bpf)))
+                written += gap
             proc.stdin.write(mender.finish())
             self._audio_ok = True
         except (OSError, ValueError) as e:

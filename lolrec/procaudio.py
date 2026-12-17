@@ -2,9 +2,15 @@
 and newer). Only ctypes - there is no ready-made Python package for it, so the few COM calls are made by hand.
 
     s = ProcessSound(pid)
-    s.start(on_data)     # raises OSError if Windows cannot do it; then calls on_data(bytes) from its own thread:
+    s.start(on_data)     # raises OSError if Windows cannot do it; then calls on_data(bytes, when) from its own thread:
                          # 32-bit float stereo 48000 Hz, only while the program plays something (Windows sends nothing
-    s.stop()             # in silence)
+    s.stop()             # in silence). when: the moment of the piece's first frame, as time.monotonic() tells time.
+
+when is Windows' own time stamp of the piece (None if it gave none): the place a piece belongs is known exactly, however
+late it is read - after the capture was opened anew, after a piece was lost, when lolrec was busy (see capture._audio_loop).
+The thread that reads runs at the highest priority short of real time. It does very little, but Windows keeps only 0.2 s
+of sound for it: at normal priority, on a busy PC (the tests running in parallel, Dec 2026), it read pieces up to 0.2 s
+late, now and then too late, and a capture opened anew while it waited left a hole too long to smooth over.
 
 Float, not 16-bit: it is what Windows mixes in, so nothing is converted and loud moments are not clipped. (The full-scale
 noise that 16-bit recordings had now and then was the breaking up described at RENEW_AFTER, which opening the capture anew
@@ -36,6 +42,9 @@ RATE, CHANNELS, BYTES_PER_FRAME = 48000, 2, 8      # float32 stereo
 # device would have to be more than 10 times as far off as that headset.
 RENEW_AFTER = 20.0
 GARBLED_LIMIT = 16.0     # = +24 dB above full scale: no real sound gets there, random bits read as floats nearly always do
+# Windows stamps each piece with the performance counter in 100 ns units: time.monotonic()'s clock (Python 3.11 and newer)
+_STAMPS = "QueryPerformanceCounter" in time.get_clock_info("monotonic").implementation
+_TIME_CRITICAL = 15      # THREAD_PRIORITY_TIME_CRITICAL: above every normal thread, below real time (Windows' own audio)
 
 _HANDLERS = deque(maxlen=16)     # kept a while: Windows may still call one after its capture is open
 S_OK, E_NOINTERFACE = 0, -2147467262
@@ -151,11 +160,9 @@ class ProcessSound:
         self.pid = int(pid)
         self._stop = threading.Event()
         self._renew = threading.Event()
-        self.renewing = False        # being opened anew right now: no silence is to be filled in by the clock meanwhile
         self.renewals = 0
         self.renew_problem = None    # why it could not be opened anew, the last time that happened
-        self._sound_end = None       # when (Windows' clock, 100 ns) the sound handed on so far ends
-        self._heard_at = 0.0         # time.monotonic() when the last piece came
+        self.raised = None           # the reading thread got its priority (False: it reads at normal priority)
         self._thread = None
         self._opened = threading.Event()
         self._error = None
@@ -202,6 +209,9 @@ class ProcessSound:
         kernel32.CreateEventW.argtypes = [c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
         kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
         kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.GetCurrentThread.restype = wintypes.HANDLE
+        kernel32.SetThreadPriority.argtypes = [wintypes.HANDLE, ctypes.c_int]
+        self.raised = bool(kernel32.SetThreadPriority(kernel32.GetCurrentThread(), _TIME_CRITICAL))   # (see the top)
         ole32.CoInitializeEx.argtypes = [c_void_p, wintypes.DWORD]
         ole32.CoInitializeEx(None, 0)                 # COINIT_MULTITHREADED
         stream = None
@@ -213,15 +223,13 @@ class ProcessSound:
                 return
             finally:
                 self._opened.set()
-            opened = self._heard_at = time.monotonic()
+            opened = time.monotonic()
             while not self._stop.is_set():
                 if self.renew_after and (self._renew.is_set() or time.monotonic() - opened >= self.renew_after):
                     self._renew.clear()
                     stream = self._reopen(kernel32, stream, on_data)
                     opened = time.monotonic()
                     continue
-                if self.renewing and time.monotonic() - opened > 0.3:
-                    self.renewing, self._sound_end = False, None      # (the program is silent: the time is filled in as usual)
                 _, capture, event = stream
                 kernel32.WaitForSingleObject(event, 50)
                 self._read(capture, on_data)
@@ -231,7 +239,7 @@ class ProcessSound:
             ole32.CoUninitialize()
 
     def _read(self, capture, on_data) -> None:
-        """Hand on all the sound that is waiting."""
+        """Hand on all the sound that is waiting, each piece with the moment Windows recorded it."""
         while not self._stop.is_set():
             n = c_uint32()
             hr = _call(capture, 5, (POINTER(c_uint32), byref(n)))
@@ -247,14 +255,8 @@ class ProcessSound:
             size = frames.value * BYTES_PER_FRAME
             chunk = bytes(size) if flags.value & _BUFFER_SILENT or not data.value else ctypes.string_at(data.value, size)
             _call(capture, 4, (c_uint32, frames.value))
-            if self.renewing:        # a new capture's first piece: the time since the old one's last is silence (mended later)
-                end = self._sound_end
-                missing = round((stamp.value - end) * RATE / 1e7) if end and stamp.value else 0
-                if 0 < missing < RATE:
-                    on_data(bytes(missing * BYTES_PER_FRAME))
-                self.renewing, self.lost = False, None
-            self._sound_end = stamp.value + frames.value * 10_000_000 // RATE if stamp.value else None
-            self._heard_at = time.monotonic()
+            when = stamp.value / 1e7 if _STAMPS and stamp.value and not flags.value & _BUFFER_TIMESTAMP_ERROR else None
+            self.lost = None
             if flags.value & _BUFFER_DISCONTINUITY:
                 self.flagged["gap"] += 1
             if flags.value & _BUFFER_TIMESTAMP_ERROR:
@@ -268,13 +270,15 @@ class ProcessSound:
                 if self.first_garbled is None:
                     self.first_garbled = time.monotonic()
             if chunk:
-                on_data(chunk)
+                on_data(chunk, when)
 
     def _reopen(self, kernel32, stream, on_data):
         """Replace the running capture by a new one, losing as little sound as possible, and return it (None: we are being
         stopped). Windows can take a while to get the new one ready, so it is asked first and the old one is read until it is.
         Only then comes the switch - Windows will not start the new one before the old one is gone - a few calls, for which
-        lolrec's other threads are made to hand over quickly: waiting for them made the gap ten times as long."""
+        lolrec's other threads are made to hand over quickly: waiting for them made the gap ten times as long. The new
+        capture's first pieces say by their time stamps how long the switch took (and Windows hands over ~30 ms of silence
+        first): the recorder puts them in their place, and the gap is smoothed over (soundfix)."""
         capture = stream[1]
         try:
             client = self._activate(lambda: self._read(capture, on_data))
@@ -282,9 +286,6 @@ class ProcessSound:
             self.renew_problem = str(e)          # (the old capture goes on, and it is tried again later)
             return stream
         self._read(capture, on_data)
-        if time.monotonic() - self._heard_at > 0.03:
-            self._sound_end = None               # (silent already: that time is filled in by the clock, not again here)
-        self.renewing = True
         self.renewals += 1
         usual = sys.getswitchinterval()
         sys.setswitchinterval(0.0002)
@@ -297,7 +298,6 @@ class ProcessSound:
         finally:
             sys.setswitchinterval(usual)
         while stream is None and not self._stop.is_set():
-            self.renewing, self._sound_end = False, None
             self._stop.wait(1)
             try:
                 stream = self._begin(kernel32)

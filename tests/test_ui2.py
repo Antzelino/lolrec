@@ -290,7 +290,7 @@ with sync_playwright() as p:
     cur = pg.evaluate("S.cur.id"); moved = PROJ / "moved games"
     pg.fill("#stLib", str(moved)); until(pg, "document.getElementById('stMove').textContent.includes('Saving moves')")
     pg.click("#stSave")
-    until(pg, "document.getElementById('toast').textContent.includes('Moved')", 60)
+    until(pg, "document.getElementById('toast').textContent.includes('Moved')", timeout=60000)
     ok("Moved 1 game to the new folder" in pg.inner_text("#toast"), "a toast says the games were moved: " + pg.inner_text("#toast"))
     # in the picture (the dark layer of an open dialog would dim it to about a third): its brightest letters are bright
     import base64
@@ -332,6 +332,11 @@ with sync_playwright() as p:
        "text boxes have no suggestions or spell-check underlines")
 
     # ---------- a game that just finished is opened even if the list cannot be had at that moment (lolrec may be restarting)
+    # From here on the test makes every look at lolrec's status itself (loadStatus), so the page's own look every 3 s is
+    # held off, as in a window that is not on the screen: one of its own in between is a look more than the test counts on
+    # (on a busy PC two came while the game could not be had, and after a third failed try the page gives it up, as it should).
+    pg.evaluate("Object.defineProperty(document, 'hidden', {configurable: true, get: () => true})")
+    settle(pg)                           # (a look of its own that is already on its way ends first)
     now = {"state": "recording", "list_fails": True}
     pg.route("**/api/status", lambda r: r.fulfill(json={"recorder": True, "state": now["state"]}))
     pg.route("**/api/games", lambda r: r.abort() if now["list_fails"] else r.continue_())
@@ -394,6 +399,7 @@ with sync_playwright() as p:
     ok(until(pg, f"S.cur && S.cur.id === '{ids[-1]}'"), "a game that was just saved opens by itself, also in a window that only looks much later")
     ok(pg.is_visible("#p-games") and pg.evaluate(f"document.querySelector('#glist .item.sel')?.dataset.id === '{ids[-1]}'"),
        "... with History in front and that game selected, as if it had been clicked")
+    pg.evaluate("delete document.hidden")    # (the page looks by itself again)
     b.close()
 
 print("\nconsole/page errors:", errors or "none")
