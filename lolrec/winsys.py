@@ -318,12 +318,23 @@ def prepare_window_profile() -> None:
         log(f"Could not set up the window's profile ({e}).")
 
 
+def _window_place_saved() -> bool:
+    """Has the window's profile remembered where the app window was left?"""
+    try:
+        prefs = json.loads((WINDOW_PROFILE / "Default" / "Preferences").read_text(encoding="utf-8"))
+        return bool(prefs.get("browser", {}).get("app_window_placement"))
+    except (OSError, ValueError):
+        return False
+
+
 def app_window_command(url: str):
     """The command that opens lolrec's window, or None if there is no Edge/Chrome."""
     exe = _find_app_browser() if WINDOWS else None
     if exe is None:
         return None
-    return [str(exe), f"--app={url}", f"--user-data-dir={WINDOW_PROFILE}", "--window-size=1500,920",
+    # --window-size overrides the size and place the browser remembers, so it is given only until there is a saved one
+    size = [] if _window_place_saved() else ["--window-size=1500,920"]
+    return [str(exe), f"--app={url}", f"--user-data-dir={WINDOW_PROFILE}", *size,
             "--no-first-run", "--no-default-browser-check", "--disable-background-mode",
             "--disable-features=Translate,msEdgeShoppingUI", "--disable-sync"]
 

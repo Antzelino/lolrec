@@ -53,6 +53,14 @@ pf.unlink()
 winsys.prepare_window_profile()
 ok(json.loads(pf.read_text(encoding="utf-8"))["edge_quick_search"] == {"show_mini_menu": False}, "also on a brand-new profile")
 
+# the browser's remembered window place is used: --window-size would override it, so it is given only for a first start
+ok("--window-size=1500,920" in cmd, "a first start asks for the starting size")
+pf.write_text(json.dumps({"browser": {"app_window_placement": {"x": {"left": 1}}}}), encoding="utf-8")
+ok(not any(a.startswith("--window-size") for a in winsys.app_window_command(BASE + "/")),
+   "once a place is saved, no size is forced: the window opens where and how big it was left")
+pf.unlink()
+winsys.prepare_window_profile()
+
 # the tray's "Open lolrec": under the tests it is only logged
 winsys.open_viewer(BASE + "/")
 ok(f"open-viewer\t{BASE}/" in DESKTOP_LOG.read_text(encoding="utf-8"), "'Open lolrec' asks to open the viewer (only logged under the tests)")
