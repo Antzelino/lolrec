@@ -397,25 +397,58 @@ if "sound" in PARTS:
     from lolrec import procaudio
 
     def tone_in(video):
+        """How long the tone in the video is, how many 5 ms stretches of silence it has, and its first and last moment."""
         raw = subprocess.run([full_ffmpeg(), "-v", "error", "-i", str(video), "-map", "0:a", "-ac", "1", "-ar", "48000",
                               "-f", "f32le", "-"], capture_output=True).stdout
         pcm = struct.unpack("<%df" % (len(raw) // 4), raw)
         loud = [i for i, x in enumerate(pcm) if abs(x) > AMP / 4]
         inside = pcm[loud[0] + 2400:loud[-1] - 2400] if loud else ()      # (50 ms in from each end)
         silent = sum(1 for i in range(0, len(inside) - 240, 240) if max(abs(x) for x in inside[i:i + 240]) < AMP / 20)
-        return (loud[-1] - loud[0]) / 48000 if loud else 0.0, silent
+        if not loud:
+            return 0.0, silent, None, None
+        return (loud[-1] - loud[0]) / 48000, silent, loud[0] / 48000, (loud[-1] + 1) / 48000
 
     def record_tone(folder):
-        w = Window(3)
-        cap = w.record(folder)
-        w.pump(0.4)
-        player = threading.Thread(target=lambda: winsound.PlaySound(wave440, winsound.SND_MEMORY), daemon=True)
-        player.start()
-        w.pump(1.8)
-        player.join(10)
-        out = cap.stop()
-        w.close()
-        return cap, out
+        """Record the window while "the game" plays the tone. Also returns every piece of sound lolrec got from Windows,
+        with Windows' time stamp of it."""
+        got, real = [], procaudio.ProcessSound.start
+
+        def noting(self, on_data, timeout=10.0):
+            return real(self, lambda chunk, when: (got.append((when, chunk)), on_data(chunk, when)), timeout)
+        procaudio.ProcessSound.start = noting
+        try:
+            w = Window(3)
+            cap = w.record(folder)
+            w.pump(0.4)
+            player = threading.Thread(target=lambda: winsound.PlaySound(wave440, winsound.SND_MEMORY), daemon=True)
+            player.start()
+            w.pump(1.8)
+            player.join(10)
+            out = cap.stop()
+            w.close()
+        finally:
+            procaudio.ProcessSound.start = real
+        return cap, out, got
+
+    def stamped(got, cap):
+        """Where Windows' time stamps put the tone's first and last moment (seconds of video; with the sound placed as the
+        video was joined: during the recording it may be up to LIVE_SHIFT_TOLERANCE from where joining afterwards puts it)."""
+        shift = cap.live_shift if cap.joined == "live" else cap._audio_t0 - cap._rec_start
+        first = last = None
+        for when, chunk in got:
+            idx = [i // 2 for i, x in enumerate(struct.unpack("<%df" % (len(chunk) // 4), chunk)) if abs(x) > AMP / 4]
+            if when is not None and idx:
+                first = first if first is not None else when + idx[0] / 48000 - cap._audio_t0 + shift
+                last = when + (idx[-1] + 1) / 48000 - cap._audio_t0 + shift
+        return first, last
+
+    def in_place(cap, got, start, end):
+        """The tone is where Windows' time stamps say it was, within 10 ms at each end (it is put there however late it
+        was read, and the time a reopening took is put in front of it)."""
+        first, last = stamped(got, cap)
+        good = None not in (first, last, start, end) and abs(start - first) <= 0.01 and abs(end - last) <= 0.01
+        return good, ("no tone" if None in (first, last, start, end) else
+                      f"it starts {(start - first) * 1000:+.0f} ms and ends {(end - last) * 1000:+.0f} ms from where Windows' time stamps put it")
 
     said = []
     real_log, capture.log = capture.log, lambda m: (said.append(m), real_log(m))
@@ -430,13 +463,16 @@ if "sound" in PARTS:
         return client
 
     procaudio.ProcessSound.renew_after, procaudio.ProcessSound._activate = 0.3, slow_activate
-    cap7, out7 = record_tone("rec7")
+    cap7, out7, got7 = record_tone("rec7")
     procaudio.ProcessSound.renew_after, procaudio.ProcessSound._activate = procaudio.RENEW_AFTER, real_activate
-    length, silent = tone_in(out7)
+    length, silent, start, end = tone_in(out7)
     renewals = cap7._sound.renewals if cap7._sound else 0
     ok(renewals >= 2 and silent <= 2 and abs(length - TONE) < 0.15,
        f"opening the capture anew {renewals} times: the tone stays whole ({silent} silent 5 ms stretches) and {length:.2f} s "
        f"long (played {TONE}); {cap7._mender.mended} gaps smoothed over")
+    good, said_where = in_place(cap7, got7, start, end)
+    ok(good, f"... and in its place: {said_where}")
+    ok(cap7._sound is not None and cap7._sound.raised, "the sound is read at a raised priority (a busy PC must not make it late)")
 
     # should it break up all the same (here every ninth 10 ms piece is lost), it is mended and opened anew at once
     real_start = procaudio.ProcessSound.start
@@ -444,18 +480,20 @@ if "sound" in PARTS:
     def lossy_start(self, on_data, timeout=10.0):
         count = [0]
 
-        def lossy(chunk):
+        def lossy(chunk, when):
             count[0] += 1
-            on_data(bytes(len(chunk)) if count[0] % 9 == 0 else chunk)
+            on_data(bytes(len(chunk)) if count[0] % 9 == 0 else chunk, when)
         return real_start(self, lossy, timeout)
 
     procaudio.ProcessSound.start, capture.BREAKUP_SECONDS = lossy_start, 0.6
-    cap8, out8 = record_tone("rec8")
+    cap8, out8, got8 = record_tone("rec8")
     procaudio.ProcessSound.start, capture.BREAKUP_SECONDS, capture.log = real_start, 5.0, real_log
-    length, silent = tone_in(out8)
+    length, silent, start, end = tone_in(out8)
     ok(silent <= 2 and abs(length - TONE) < 0.15 and cap8._mender.mended >= 5 and any("breaking up" in m for m in said),
        f"lost pieces are smoothed over ({cap8._mender.mended} gaps, {silent} silent 5 ms stretches, {length:.2f} s of tone) "
        "and the capture is opened anew")
+    good, said_where = in_place(cap8, got8, start, end)
+    ok(good, f"... and the tone is in its place: {said_where}")
 
     # pieces that are not sound (seen in real games: 10 ms of full-scale noise) are caught, real sound never is - even
     # sound louder than full scale (float keeps it; the player limits it)
