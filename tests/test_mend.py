@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import WORK                                  # noqa: E402
 from lolrec import capture                               # noqa: E402
-from lolrec.soundfix import MAX_HOLE, RATE, Mender      # noqa: E402
+from lolrec.soundfix import MAX_HOLE, MAX_OWN_HOLE, RATE, Mender      # noqa: E402
 
 res = []
 
@@ -94,6 +94,32 @@ hush = punched(hush, [(108000, 108960)])                                        
 out, m = run(hush)
 ok(out == hush and m.mended == 0, "real silences stay: a long one, and a short one in near-silence")
 
+def run_own(data, a, own):
+    """data through a mender as the recorder hands it over where it opened the capture anew at frame a: first the silence
+    it put in for the sound Windows did not hand over (`own` frames, marked as its own), then what Windows handed over."""
+    m, out, at = Mender(), bytearray(), 0
+    while at < len(data) // F:
+        size = own if at == a else min(480, a - at) if at < a else 480
+        out += m.add(data[at * F:(at + size) * F], at == a)
+        at += size
+    out += m.finish()
+    return bytes(out), m
+
+
+# where the recorder opened the capture anew, on a busy PC Windows can be slow to start the new one: 90 ms never handed
+# over, then the 35 ms of silence a new capture starts with. That is smoothed over too (up to MAX_OWN_HOLE); the same
+# silence anywhere else is a real one, and so is a longer one (which is counted for the log)
+slow = punched(game, [(60000, 60000 + 6000)])
+out, m = run_own(slow, 60000, 4320)
+ok(len(out) == len(slow) and m.mended == 1 and silent_frames(out) == 0,
+   f"a 125 ms gap where the capture was opened anew is smoothed over ({m.mended} gaps)")
+out, m = run(slow)
+ok(out == slow and m.mended == 0, "... the same silence anywhere else stays")
+long_one = punched(game, [(60000, 60000 + MAX_OWN_HOLE + 2400)])
+out, m = run_own(long_one, 60000, MAX_OWN_HOLE)
+ok(out == long_one and m.mended == 0 and m.too_long == 1,
+   f"... and one longer than {MAX_OWN_HOLE * 1000 // RATE} ms stays and is counted ({m.too_long})")
+
 edges = punched(game, [(0, 4800), (N - 1000, N)])       # silence at the very start and end of a recording
 out, m = run(edges)
 ok(out == edges, "silence at the start and the end is left alone")
@@ -109,13 +135,19 @@ ok(max(behind) <= RATE // 4 + step, f"the sound is handed on at most a quarter o
 # ---- the recorder puts each piece where Windows' time stamp says. Made up as Windows hands it over: a tone in 10 ms
 # pieces, each read 12 ms after its moment - but 150 ms of it read late (lolrec was busy), and at a reopening of the
 # capture 50 ms that never come and then 30 ms of silence (what Windows does). On a busy PC this put the game's sound up
-# to 0.17 s early or late, with holes too long to smooth over (found Dec 2026); here it happens every time.
+# to 0.17 s early or late, with holes too long to smooth over (found Dec 2026); here it happens every time. And at a second
+# reopening Windows is slow to start the new capture (on a busy PC it can take ~70 ms longer, Dec 2026): 90 ms that never
+# come, then 40 ms of silence - longer than a gap anywhere else is smoothed over.
 class Handed:
     """Stands in for procaudio.ProcessSound: hands the planned pieces over at the planned moments."""
     renewals, renew_problem, raised, lost, garbled, flagged = 0, None, True, None, 0, {}
 
-    def __init__(self, cap, plan):
-        self.cap, self.plan, self._stop = cap, plan, threading.Event()
+    def __init__(self, cap, plan, reopenings=()):
+        self.cap, self.plan, self.reopenings, self._stop = cap, plan, reopenings, threading.Event()
+
+    def reopening_within(self, a, b):
+        t0 = self.cap._audio_t0
+        return any(t0 + x <= b and a <= t0 + y for x, y in self.reopenings)
 
     def start(self, on_data):
         def run():
@@ -141,9 +173,9 @@ plan, k = [], 0
 for i in range(int(0.4 * 100), int(1.6 * 100)):          # the tone: from 0.4 to 1.6 s
     moment = i / 100
     piece = bytes(array.array("f", [0.3 * math.sin(2 * math.pi * 440 * (n + i * PIECE) / RATE) for n in range(PIECE) for _ in (0, 1)]))
-    if 1.0 <= moment < 1.05:
+    if 1.0 <= moment < 1.05 or 1.3 <= moment < 1.39:
         continue                                          # the switch to a new capture: nothing
-    if 1.05 <= moment < 1.08:
+    if 1.05 <= moment < 1.08 or 1.39 <= moment < 1.43:
         piece = bytes(len(piece))                         # the new capture's first moments: silence
     read_at = moment + 0.012
     if 0.7 <= moment < 0.85:
@@ -155,7 +187,7 @@ capture.FAKE = False                                      # (this test has its o
 # (silence is filled in this far behind the clock here: on a busy PC this test's own stand-in for Windows can hand pieces
 # over later than planned too, and the lateness the check is about must not depend on how busy the PC is)
 capture.SOUND_FILL_BEHIND = 1.0
-src = Handed(cap, plan)
+src = Handed(cap, plan, reopenings=[(0.99, 1.01), (1.29, 1.31)])     # (when the capture was being opened anew)
 cap._open_sound = lambda q: (src.start(lambda data, when: q.put((data, when))), src)[1]
 loop = threading.Thread(target=cap._audio_loop, daemon=True)
 loop.start()
@@ -174,6 +206,10 @@ quiet = sum(1 for i in range(0, len(inside) - 240, 240) if max(abs(x) for x in i
 ok(first is not None and abs(first - 0.4) <= 0.003 and abs(last - 1.6) <= 0.003 and quiet == 0,
    f"each piece of sound is where its time stamp says, however late it came: the tone is at {first} to {last} s "
    f"(0.4 to 1.6 s), {quiet} silent 5 ms stretches in it ({cap._mender.mended} gaps smoothed over)")
+around = pcm[int(1.28 * RATE):int(1.46 * RATE)]
+slow = sum(1 for i in range(0, len(around) - 240, 240) if max(abs(x) for x in around[i:i + 240]) < 0.01)
+ok(loud and slow == 0, f"... also where Windows was slow to start the new capture (130 ms without sound): {slow} silent "
+                       "5 ms stretches there")
 ok(cap._audio_ok and abs(len(pcm) / RATE - stopped) < 0.1,
    f"... and the sound file runs to the end of the recording ({len(pcm) / RATE:.2f} s, stopped at {stopped:.2f} s)")
 

@@ -405,6 +405,9 @@ class Capture:
         if m is not None:
             if m.mended:
                 out += f"; {m.mended} short gaps ({m.mended_ms:.0f} ms) smoothed over"
+            if m.too_long:
+                out += (f"; {m.too_long} gaps where it was opened anew too long to smooth over ({m.too_long_ms:.0f} ms of "
+                        "sound missing: Windows was slow to start the new capture)")
             if m.failed:
                 out += f"; WARNING: smoothing over a gap failed ({m.failed})"
         return out
@@ -856,7 +859,9 @@ class Capture:
                         # of it that is already written (filled in for a silence, or before the start) is left out
                         at = round((when - t0) * rate)
                         if at > written + near:
-                            proc.stdin.write(mender.add(bytes((at - written) * bpf)))
+                            # (while the capture was being opened anew it is sound lost in the switch: see soundfix)
+                            own = sound is not None and sound.reopening_within(t0 + written / rate, when)
+                            proc.stdin.write(mender.add(bytes((at - written) * bpf), own))
                             written = at
                         elif at < written - near:
                             data = data[(written - at) * bpf:]

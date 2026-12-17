@@ -161,6 +161,7 @@ class ProcessSound:
         self._stop = threading.Event()
         self._renew = threading.Event()
         self.renewals = 0
+        self.reopened = deque(maxlen=16)     # [asked, done]: when it was being opened anew lately (time.monotonic())
         self.renew_problem = None    # why it could not be opened anew, the last time that happened
         self.raised = None           # the reading thread got its priority (False: it reads at normal priority)
         self._thread = None
@@ -194,6 +195,11 @@ class ProcessSound:
     def renew(self) -> None:
         """Open the capture anew as soon as possible."""
         self._renew.set()
+
+    def reopening_within(self, a: float, b: float) -> bool:
+        """Whether the capture was being opened anew at some moment from a to b (time.monotonic()): sound that is missing
+        then went missing in the switch (it is not a silence of the game's)."""
+        return any(asked <= b and (done is None or a <= done) for asked, done in list(self.reopened))
 
     def stop(self) -> None:
         self._stop.set()
@@ -278,33 +284,40 @@ class ProcessSound:
         Only then comes the switch - Windows will not start the new one before the old one is gone - a few calls, for which
         lolrec's other threads are made to hand over quickly: waiting for them made the gap ten times as long. The new
         capture's first pieces say by their time stamps how long the switch took (and Windows hands over ~30 ms of silence
-        first): the recorder puts them in their place, and the gap is smoothed over (soundfix)."""
+        first): the recorder puts them in their place, and the gap is smoothed over (soundfix), also when Windows was slow
+        to start the new one (.reopened says when this went on). Windows will not even get the new one ready (Initialize)
+        while the old one runs, so that cannot be done ahead either (tried, Dec 2026)."""
         capture = stream[1]
+        window = [time.monotonic(), None]        # (asked; done - None while this goes on: Windows can lose sound already
+        self.reopened.append(window)             # while it gets the new one ready)
         try:
-            client = self._activate(lambda: self._read(capture, on_data))
-        except OSError as e:
-            self.renew_problem = str(e)          # (the old capture goes on, and it is tried again later)
-            return stream
-        self._read(capture, on_data)
-        self.renewals += 1
-        usual = sys.getswitchinterval()
-        sys.setswitchinterval(0.0002)
-        try:
-            self._end(kernel32, stream)
-            stream = self._begin(kernel32, client)
-        except OSError as e:
-            self.renew_problem = self.lost = str(e)
-            stream = None
-        finally:
-            sys.setswitchinterval(usual)
-        while stream is None and not self._stop.is_set():
-            self._stop.wait(1)
             try:
-                stream = self._begin(kernel32)
-                self.lost = None
+                client = self._activate(lambda: self._read(capture, on_data))
             except OSError as e:
-                self.lost = str(e)
-        return stream
+                self.renew_problem = str(e)          # (the old capture goes on, and it is tried again later)
+                return stream
+            self._read(capture, on_data)
+            self.renewals += 1
+            usual = sys.getswitchinterval()
+            sys.setswitchinterval(0.0002)
+            try:
+                self._end(kernel32, stream)
+                stream = self._begin(kernel32, client)
+            except OSError as e:
+                self.renew_problem = self.lost = str(e)
+                stream = None
+            finally:
+                sys.setswitchinterval(usual)
+            while stream is None and not self._stop.is_set():
+                self._stop.wait(1)
+                try:
+                    stream = self._begin(kernel32)
+                    self.lost = None
+                except OSError as e:
+                    self.lost = str(e)
+            return stream
+        finally:
+            window[1] = time.monotonic()
 
     def _begin(self, kernel32, client=None):
         """Open a capture (with this audio client, or a new one) and start it: (the audio client, its capture part, the event
