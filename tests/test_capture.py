@@ -217,6 +217,40 @@ def boxes(video) -> list:
             pos += size
 
 
+def packets(video) -> dict:
+    """Per stream (0 = picture, 1 = sound): (size, checksum, start, end) of every packet, in order; times in seconds of
+    the video."""
+    text = subprocess.run([full_ffmpeg(), "-hide_banner", "-i", str(video), "-map", "0", "-c", "copy", "-f", "framemd5", "-"],
+                          capture_output=True, text=True).stdout
+    tb = {int(m[1]): int(m[2]) / int(m[3]) for m in re.finditer(r"#tb (\d+): (\d+)/(\d+)", text)}
+    out = {}
+    for r in ([x.strip() for x in ln.split(",")] for ln in text.splitlines() if ln and not ln.startswith("#")):
+        s, pts, dur = int(r[0]), int(r[2]), int(r[3])
+        # (per stream: a sound a few ms earlier or later is stored between other pictures)
+        out.setdefault(s, []).append((r[4], r[5], pts * tb[s], (pts + dur) * tb[s]))
+    return out
+
+
+def alike_where_played(live, after) -> tuple:
+    """Whether two joins of one recording are the same in all that plays: every picture and every piece of sound that
+    plays (from video second 0 on), at the same moment. Joining afterwards (`after`) may also have sound from before
+    second 0: when the sound began before the picture, it finds second 0 by jumping in the sound file, lands a little
+    before it (here: at its start) and keeps what lies in between, timed before second 0, where no player plays it. The
+    joiner during the recording (`live`) reads the growing file through a pipe, cannot jump, and starts with the first
+    piece that plays. Returns (alike, what was found)."""
+    a, b = packets(live), packets(after)
+    av, aa, bv, ba = a.get(0, []), a.get(1, []), b.get(0, []), b.get(1, [])
+    early = max(0, len(ba) - len(aa))
+    pairs = list(zip(av, bv)) + list(zip(aa, ba[early:]))
+    same = len(av) == len(bv) and len(aa) == len(ba) - early and all(x[:2] == y[:2] for x, y in pairs)
+    unplayed = all(p[3] < 0.0005 for p in ba[:early])        # (each over before second 0)
+    apart = max((abs(x[2] - y[2]) for x, y in pairs), default=0.0)
+    said = (f"{len(av)} and {len(bv)} pictures, {len(aa)} and {len(ba) - early} pieces of sound, "
+            f"{'the same' if same else 'DIFFERENT'}, times at most {apart * 1000:.1f} ms apart; joined afterwards has "
+            f"{early} more at the start, {'all over before second 0' if unplayed else 'SOME OF THEM PLAY'}")
+    return same and unplayed and apart < 0.0005 and len(pairs) > 100, said
+
+
 # ---- a normal recording, with a flash at a known time
 if "video" in PARTS:
     w = Window(0)
@@ -353,27 +387,17 @@ if "sound" in PARTS:
     w.close()
     capture.TIDY = True
     ok(cap4.joined == "live", f"joined during the recording: {cap4.joined}")
-    # what was joined during the recording is exactly what joining afterwards makes: every picture and sound packet,
-    # at the same moment (so the sound is in step in both). (With the same place for the sound: the one at the end may be
-    # up to LIVE_SHIFT_TOLERANCE apart, which can move the first sound packet in or out.)
+    # what was joined during the recording is exactly what joining afterwards makes, in all that plays (see
+    # alike_where_played): every picture and every piece of sound, at the same moment (so the sound is in step in both).
+    # (With the same place for the sound: the one at the end may be up to LIVE_SHIFT_TOLERANCE apart, which can move the
+    # first sound packet in or out.)
     final_shift = cap4._audio_t0 - cap4._rec_start
     cap4._audio_t0 = cap4._rec_start + (cap4.live_shift if cap4.live_shift is not None else final_shift)
     cap4.final_file = PROJ / "rec4" / "end.mp4"
     cap4._mux(True)
-    def packets(v):     # [(stream, size, checksum, seconds)] of every packet
-        text = subprocess.run([full_ffmpeg(), "-hide_banner", "-i", str(v), "-map", "0", "-c", "copy", "-f", "framemd5", "-"],
-                              capture_output=True, text=True).stdout
-        tb = {int(m[1]): int(m[2]) / int(m[3]) for m in re.finditer(r"#tb (\d+): (\d+)/(\d+)", text)}
-        rows = [[x.strip() for x in ln.split(",")] for ln in text.splitlines() if ln and not ln.startswith("#")]
-        # (per stream: a sound a few ms earlier or later is stored between other pictures)
-        return sorted(((int(r[0]), i, r[4], r[5], int(r[2]) * tb[int(r[0])]) for i, r in enumerate(rows)),
-                      key=lambda x: (x[0], x[1]))
-    live_p, end_p = packets(out4), packets(cap4.final_file)
-    same = len(live_p) == len(end_p) and all((a[0], a[2], a[3]) == (b[0], b[2], b[3]) for a, b in zip(live_p, end_p))
-    apart = max((abs(a[4] - b[4]) for a, b in zip(live_p, end_p)), default=None)
-    ok(same and len(live_p) > 100 and apart < 0.0005 and abs(final_shift - cap4.live_shift) <= capture.LIVE_SHIFT_TOLERANCE,
-       f"joined during the recording = joined afterwards: {len(live_p)} and {len(end_p)} packets, "
-       f"{'the same' if same else 'DIFFERENT'}, times at most {apart * 1000:.1f} ms apart; sound placed "
+    alike, found = alike_where_played(out4, cap4.final_file)
+    ok(alike and abs(final_shift - cap4.live_shift) <= capture.LIVE_SHIFT_TOLERANCE,
+       f"joined during the recording = joined afterwards, in all that plays: {found}; sound placed "
        f"{(final_shift - cap4.live_shift) * 1000:+.1f} ms from where joining afterwards puts it")
     raw = subprocess.run([full_ffmpeg(), "-v", "error", "-i", str(out4), "-map", "0:a", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
                          capture_output=True).stdout

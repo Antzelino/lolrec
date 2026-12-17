@@ -48,7 +48,9 @@ every point is answered (fixed, or explained why not).
   So `ProcessSound` opens the capture anew every `RENEW_AFTER` (20 s: it then takes a device 10x as far off as that headset to
   break it). Only one per program can be started, so Windows is asked for the new one first (the old one records on), then old
   closed + new started with a short `sys.setswitchinterval` - without those two the gap is 0.1-0.2 s under load instead of
-  ~0.01 s. `soundfix.Mender` smooths over that and any other gap of up to 100 ms (the sound goes to ffmpeg 250 ms late). If gaps
+  ~0.01 s. `soundfix.Mender` smooths over that and any other gap of up to 100 ms (the sound goes to ffmpeg 250 ms late), and a
+  gap where the capture was being opened anew (`ProcessSound.reopened`) up to 250 ms: with the processor 90% busy, Windows now
+  and then starts the new capture ~70 ms late (Dec 2026; it refuses to get one ready while the old one runs). If gaps
   still pile up (`BREAKUP_GAPS` in `BREAKUP_SECONDS`), it is opened anew at once and the log says "breaking up". The log's sound
   line counts the renewals and the gaps. A reopening costs ~0.5 ms of processor time, but **Windows leaks 2 handles every time a
   capture is started** (any flags, any thread; asking for one without starting it is clean): `app.py` restarts itself while idle
