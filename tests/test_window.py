@@ -53,11 +53,18 @@ pf.unlink()
 winsys.prepare_window_profile()
 ok(json.loads(pf.read_text(encoding="utf-8"))["edge_quick_search"] == {"show_mini_menu": False}, "also on a brand-new profile")
 
-# the browser's remembered window place is used: --window-size would override it, so it is given only for a first start
-ok("--window-size=1500,920" in cmd, "a first start asks for the starting size")
-pf.write_text(json.dumps({"browser": {"app_window_placement": {"x": {"left": 1}}}}), encoding="utf-8")
-ok(not any(a.startswith("--window-size") for a in winsys.app_window_command(BASE + "/")),
-   "once a place is saved, no size is forced: the window opens where and how big it was left")
+# size and place are always given: the remembered ones if usable, else the default in the middle of the main screen
+def _args():
+    c = winsys.app_window_command(BASE + "/")
+    size = next(a for a in c if a.startswith("--window-size=")).split("=")[1].split(",")
+    pos = next(a for a in c if a.startswith("--window-position=")).split("=")[1].split(",")
+    return [int(x) for x in size], [int(x) for x in pos]
+size, pos = _args()
+ok(size[0] <= 1500 and size[1] <= 920 and size[0] >= 800, "a first start asks for the starting size and place")
+pf.write_text(json.dumps({"browser": {"app_window_placement": {"x": {"left": 30, "top": 40, "right": 1230, "bottom": 940}}}}), encoding="utf-8")
+ok(_args() == ([1200, 900], [30, 40]), "once a place is saved, the window opens where and how big it was left")
+pf.write_text(json.dumps({"browser": {"app_window_placement": {"x": {"left": 90000, "top": 40, "right": 91200, "bottom": 940}}}}), encoding="utf-8")
+ok(_args() == (size, pos), "a place on a screen that is gone falls back to the default")
 pf.unlink()
 winsys.prepare_window_profile()
 

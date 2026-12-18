@@ -318,13 +318,76 @@ def prepare_window_profile() -> None:
         log(f"Could not set up the window's profile ({e}).")
 
 
-def _window_place_saved() -> bool:
-    """Has the window's profile remembered where the app window was left?"""
+DEFAULT_WINDOW = (1500, 920)
+MIN_WINDOW = (800, 500)
+
+
+def _work_area():
+    """(left, top, right, bottom) of the main screen without the taskbar, or None."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        r = wintypes.RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(r), 0):   # SPI_GETWORKAREA
+            return r.left, r.top, r.right, r.bottom
+    except Exception:
+        pass
+    return None
+
+
+def _screens():
+    """The rectangle that covers every screen (left, top, right, bottom), or None."""
+    try:
+        import ctypes
+        m = ctypes.windll.user32.GetSystemMetrics
+        left, top = m(76), m(77)       # SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN
+        return left, top, left + m(78), top + m(79)
+    except Exception:
+        return None
+
+
+def _saved_window_rect():
+    """Where the window's profile remembers the app window was left: (left, top, width, height), or None when there is
+    nothing usable (never opened, maximised, too small, or on a screen that is gone)."""
     try:
         prefs = json.loads((WINDOW_PROFILE / "Default" / "Preferences").read_text(encoding="utf-8"))
-        return bool(prefs.get("browser", {}).get("app_window_placement"))
     except (OSError, ValueError):
-        return False
+        return None
+
+    def find(node):
+        if isinstance(node, dict):
+            if {"left", "top", "right", "bottom"} <= node.keys():
+                return node
+            for v in node.values():
+                got = find(v)
+                if got:
+                    return got
+        return None
+
+    box = find(prefs.get("browser", {}).get("app_window_placement"))
+    try:
+        if not box or box.get("maximized"):
+            return None
+        left, top, w, h = box["left"], box["top"], box["right"] - box["left"], box["bottom"] - box["top"]
+    except (TypeError, KeyError):
+        return None
+    if w < MIN_WINDOW[0] or h < MIN_WINDOW[1]:
+        return None
+    scr = _screens()
+    if scr and not (left + 100 < scr[2] and left + w - 100 > scr[0] and top < scr[3] - 50 and top + 50 > scr[1]):
+        return None
+    return left, top, w, h
+
+
+def _default_window_rect():
+    """The first window: the default size (smaller if the screen is), in the middle of the main screen."""
+    area = _work_area()
+    w, h = DEFAULT_WINDOW
+    if not area:
+        return 10, 10, w, h
+    aw, ah = area[2] - area[0], area[3] - area[1]
+    w, h = min(w, aw), min(h, ah)
+    return area[0] + (aw - w) // 2, area[1] + (ah - h) // 2, w, h
 
 
 def app_window_command(url: str):
@@ -332,9 +395,11 @@ def app_window_command(url: str):
     exe = _find_app_browser() if WINDOWS else None
     if exe is None:
         return None
-    # --window-size overrides the size and place the browser remembers, so it is given only until there is a saved one
-    size = [] if _window_place_saved() else ["--window-size=1500,920"]
-    return [str(exe), f"--app={url}", f"--user-data-dir={WINDOW_PROFILE}", *size,
+    # Edge does not reliably put an --app window back where it was left, so size and place are always given: the
+    # remembered ones if there are usable ones, else the default in the middle of the main screen
+    left, top, w, h = _saved_window_rect() or _default_window_rect()
+    return [str(exe), f"--app={url}", f"--user-data-dir={WINDOW_PROFILE}",
+            f"--window-size={w},{h}", f"--window-position={left},{top}",
             "--no-first-run", "--no-default-browser-check", "--disable-background-mode",
             "--disable-features=Translate,msEdgeShoppingUI", "--disable-sync"]
 
