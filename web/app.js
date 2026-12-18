@@ -984,8 +984,12 @@ async function copyClip(id, btn) {
   try { await api(`/api/clips/${enc(id)}/copy`, {method: "POST"}); }
   catch (e) { return toast(e.message, true); }
   if (!btn) return toast("Copied - paste it into Discord with Ctrl+V");   // from the "Clip saved" message
-  btn.classList.add("alt");   // the button itself says it worked, where you are looking
-  clearTimeout(btn.copiedTimer); btn.copiedTimer = setTimeout(() => btn.classList.remove("alt"), 1800);
+  btn.classList.remove("back"); btn.classList.add("alt");   // the button itself says it worked, where you are looking
+  clearTimeout(btn.copiedTimer);
+  btn.copiedTimer = setTimeout(() => {
+    btn.classList.replace("alt", "back");   // "back": fading into what it was (style.css; the time there is the same)
+    btn.copiedTimer = setTimeout(() => btn.classList.remove("back"), 500);
+  }, 1600);
 }
 
 /* ============================================================ sidebar: tabs, clips */

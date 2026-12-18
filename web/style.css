@@ -352,6 +352,20 @@ dialog { will-change: transform; }
 .item .acts:has(.alt) { display: flex; }
 .item:not(:hover) .acts:has(.alt) { background: none; }
 .item:not(:hover) .acts:has(.alt) [data-act=del] { visibility: hidden; }
+/* ... and then it fades back: both faces lie on top of each other, and only the way back ("back") takes time */
+.btn.icbtn.icon-only[data-act=copy] { display: grid; place-content: center; }
+.btn.icbtn.icon-only[data-act=copy] svg.bi.bi-lg { display: block; grid-area: 1 / 1; }   /* (bi-lg: must beat the hide rule for two icons above) */
+[data-act=copy] svg.bi + svg.bi, [data-act=copy].alt svg.bi:first-child, #dcCopy .swap > span + span, #dcCopy.alt .swap > span:first-child { opacity: 0; }
+[data-act=copy].alt svg.bi + svg.bi, #dcCopy.alt .swap > span + span { opacity: 1; }
+[data-act=copy].back, #dcCopy.back { transition: color .5s, border-color .5s; }
+[data-act=copy].back svg.bi, #dcCopy.back .swap > span { transition: opacity .5s, visibility .5s; }
+.item .acts:has(.back) { display: flex; }
+.item:not(:hover) .acts:has(.back) { background: none; opacity: 0; transition: opacity .5s; }   /* (mouse gone: the tick fades away) */
+.item:not(:hover) .acts:has(.back) [data-act=del] { visibility: hidden; }
+/* (... still a green tick while it does, not turning into the copy button on its way out) */
+.item:not(:hover) [data-act=copy].back { color: #6fbf73; border-color: #4d8a50 !important; }
+.item:not(:hover) [data-act=copy].back svg.bi:first-child { opacity: 0; }
+.item:not(:hover) [data-act=copy].back svg.bi + svg.bi { opacity: 1; }
 .item .acts { background: var(--panel2); }   /* (the row's own hover colour: it covers the text it sits on) */
 
 /* the shortcuts list: two columns of "key - what it does" */
