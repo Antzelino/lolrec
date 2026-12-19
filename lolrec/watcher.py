@@ -8,7 +8,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import livejoin, proc, status
+from . import clientresult, livejoin, proc, status
 from .capture import Capture
 from .config import DATA, load_config
 from .liveclient import LiveClient
@@ -258,6 +258,7 @@ class Watcher:
                 log(f"Updated the event data of {n} older game(s).")
         except Exception:
             log("Could not update older games:\n" + traceback.format_exc().rstrip())
+        clientresult.catch_up(self.stop)
         if proc.psutil is None:
             log("Note: 'psutil' is not installed, so recording starts about 1 second into the game.")
         keep_unfinished(Path(cfg["library_dir"]))

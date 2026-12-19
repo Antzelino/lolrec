@@ -64,7 +64,8 @@ headroom on your graphics card, you lose no frames. With the card at 100%, expec
 
 **Is this allowed? Can it get me banned?**
 lolrec doesn't touch the game. It films the window like any screen recorder and reads League's official local
-[Live Client Data API](https://developer.riotgames.com/docs/lol#game-client-api) for the events. It never reads the
+[Live Client Data API](https://developer.riotgames.com/docs/lol#game-client-api) for the events. (If you click *Continue* so fast that the game never says who won, it asks your League client, on your
+PC, for that result.) It never reads the
 game's memory and gives no advantage in game.
 
 **Where are my videos?**

@@ -125,6 +125,12 @@ label.chk { color: var(--text); }
 .item .champ { font-weight: 600; }
 .res { font-size: 11px; color: var(--muted); }
 .res.win { color: #6bbf7a; } .res.lose { color: #d9625c; }
+/* a result that arrives later fades in, and the "?" in the row out, as long as the copy button's fades */
+.came { animation: came .5s; }
+@keyframes came { from { color: transparent; } }
+.res.came { position: relative; }
+.res.came::after { content: "?"; position: absolute; left: 0; color: var(--muted); opacity: 0; animation: gone .5s; }
+@keyframes gone { from { opacity: 1; } }
 .item .acts { position: absolute; right: 12px; bottom: 6px; display: none; gap: 4px; }   /* (12px: under the text's right edge) */
 .item:hover .acts { display: flex; }
 .item.dim { opacity: .55; }

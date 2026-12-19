@@ -11,7 +11,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from . import proc, status
+from . import clientresult, proc, status
 from .analyzers import ANALYSIS_VERSION, champion_kills, run_all
 from .capture import Capture
 from .config import load_config
@@ -298,6 +298,11 @@ class Session:
         self.game["analysisVersion"] = ANALYSIS_VERSION
         self._save("complete")
         self._report()
+        # only without a "GameEnd" (and not when lolrec itself is closing: the game is not over then)
+        if self.result is None and not (self.stop is not None and self.stop.is_set()):
+            clientresult.fill_in(self.id, started.timestamp(), self.game_time, done=self._notify)
+        else:
+            self._notify(self.result)
 
     @staticmethod
     def _games_folder():
@@ -323,15 +328,19 @@ class Session:
         multis = [m for m in ms if m["type"] == "multikill"]
         log(f"Saved {self.id}: {mine_kills} kills, {len(multis)} multikills"
             f"{', video OK' if self.game['video'] else ', NO video'}.")
-        me = self.players[self.me["index"]] if self.me.get("index") is not None and self.me["index"] < len(self.players) else {}
-        sc = me.get("scores") or {}
-        best = max(multis, key=lambda m: m["tier"], default=None)
-        parts = [self.result or "", f"{sc.get('kills', 0)}/{sc.get('deaths', 0)}/{sc.get('assists', 0)}" if sc else "",
-                 best["label"].split(": ")[-1] if best else "", "" if self.game["video"] else "no video"]
         status.request_show(self.id)     # the viewer opens it right away, as if it had been clicked in History
-        status.notify(f"Game saved: {self._my_champion() or 'League game'}",
-                      " · ".join(p for p in parts if p) + " - click to watch it.",
-                      "info" if self.game["video"] else "warning", game=self.id)
         for m in multis:
             if m["tier"] >= 5:
                 log("  *** PENTAKILL! ***")
+
+    def _notify(self, result) -> None:
+        """The "Game saved" notification (after the League client was asked, if the game did not say who won)."""
+        multis = [m for m in self.game["markers"] if m["type"] == "multikill"]
+        me = self.players[self.me["index"]] if self.me.get("index") is not None and self.me["index"] < len(self.players) else {}
+        sc = me.get("scores") or {}
+        best = max(multis, key=lambda m: m["tier"], default=None)
+        parts = [result or "", f"{sc.get('kills', 0)}/{sc.get('deaths', 0)}/{sc.get('assists', 0)}" if sc else "",
+                 best["label"].split(": ")[-1] if best else "", "" if self.game["video"] else "no video"]
+        status.notify(f"Game saved: {self._my_champion() or 'League game'}",
+                      " · ".join(p for p in parts if p) + " - click to watch it.",
+                      "info" if self.game["video"] else "warning", game=self.id)

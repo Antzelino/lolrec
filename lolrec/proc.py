@@ -3,6 +3,7 @@ may start any moment, so the recorder looks more often)."""
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 try:
     import psutil
@@ -107,6 +108,21 @@ def league_processes() -> list:
 
 def game_processes() -> list:
     return [p for p in league_processes() if p.lower().startswith("league of legends")]
+
+
+def client_folder():
+    """The folder the League client runs from (its "lockfile" is there), or None if it is not open."""
+    if psutil is None or _OFF:
+        return None
+    for p in psutil.process_iter(["name"]):
+        if (p.info.get("name") or "").lower() in CLIENT_EXES:
+            try:
+                folder = Path(p.exe()).parent
+                if (folder / "lockfile").is_file():
+                    return folder
+            except Exception:
+                continue
+    return None
 
 
 def client_running() -> bool:

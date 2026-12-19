@@ -62,7 +62,10 @@ The bottom-left corner of the window shows what the recorder is doing ("Recorder
 ## The viewer
 
 **History** (left) lists your games, newest first: your champion, Win/Lose, your K/D/A and your best multikill, then the mode,
-date, length and file size. The **Clips** tab lists your clips. The bottom-left shows how much space your games use.
+date, length and file size. If you click *Continue* before the game has said who won, lolrec gets that from the League client
+a few seconds later, and the "Game saved" notification waits for it (leave the client open). If lolrec could not ask then, it
+does so once when it next starts and the client is open. A game your match history does not list, such as Practice Tool,
+shows "?". The **Clips** tab lists your clips. The bottom-left shows how much space your games use.
 
 **Events** lists what happened, beside the video: your kills, deaths, assists and multikills. Each row reads the same way: who
 did it, an arrow, then who it was done to ("You killed Ahri", "Zed killed you", "Kai'Sa: Triple Kill"). The event the video

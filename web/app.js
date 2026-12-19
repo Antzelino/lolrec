@@ -173,7 +173,10 @@ function zoomed() { const [d0, d1] = domain(); return S.v1 - S.v0 < (d1 - d0) - 
 /* ============================================================ games list / storage */
 let glistHtml = null;
 async function loadGames() {
+  const before = S.games || [];
   S.games = await api("/api/games");
+  // games whose Win / Lose arrived just now, after they were listed as "?": it fades in
+  const came = S.games.filter(g => g.result && before.some(o => o.id === g.id && !o.result && o.status !== "recording")).map(g => g.id);
   const html = S.games.map(g => {
     const cls = g.result === "Win" ? "win" : g.result === "Lose" ? "lose" : "";
     const status = g.status === "recording" ? "Recording..." : g.status === "interrupted" ? "Interrupted" : (g.result || "?");
@@ -195,6 +198,15 @@ async function loadGames() {
   }
   const id = S.cur && S.cur.id;
   document.querySelectorAll("#glist .item").forEach(e => e.classList.toggle("sel", e.dataset.id === id));
+  // the header says what the row says (a game's result can arrive later, see lolrec/clientresult.py)
+  if (id && S.games.some(g => g.id === id)) renderHeader(came.includes(id));
+  document.querySelectorAll("#glist .item").forEach(e => { if (came.includes(e.dataset.id)) fadeIn(e.querySelector(".res")); });
+}
+
+// the same half second as the copy button's tick takes to fade (style.css)
+function fadeIn(el) {
+  el.classList.add("came");
+  setTimeout(() => el.classList.remove("came"), 500);
 }
 
 function setMeter(el, frac) {
@@ -220,7 +232,7 @@ async function refreshLists() { await loadGames(); await loadStorage(); }
 /* ============================================================ recorder status (when lolrec runs with its recorder)
    lolrec sends it the moment it changes (an event stream that the browser keeps open, and opens again by itself after
    lolrec restarts); loadStatus() looks once (when the window comes to the front). One at a time, in the order they came. */
-let recWas = null, openTries = 0, shownN = null, showTries = 0, showing = false, statusQueue = Promise.resolve();
+let recWas = null, openTries = 0, libSeen = 0, shownN = null, showTries = 0, showing = false, statusQueue = Promise.resolve();
 const gotStatus = s => (statusQueue = statusQueue.then(() => useStatus(s)).catch(() => {}));
 async function loadStatus() { let s; try { s = await api("/api/status"); } catch { return; } return gotStatus(s); }
 function followStatus() {
@@ -253,6 +265,10 @@ async function useStatus(s) {
       }
       if (done || ++showTries >= 3) { shownN = ask; showTries = 0; }   // (lolrec may be restarting: else again at the next look)
     } finally { showing = false; }
+  }
+  // a game's record changed in the background (its Win / Lose arrived): the list and the header show it at once
+  if ((s.library || 0) !== libSeen) {
+    try { await refreshLists(); libSeen = s.library || 0; } catch {}
   }
   const box = $("#recStatus"), warn = $("#recWarn"), st = s.state;
   box.hidden = !s.recorder;
@@ -318,9 +334,16 @@ function syncControls() {
 }
 
 /* ============================================================ opening a game */
-function renderHeader() {
+function renderHeader(resultCame = false) {
   const g = S.games.find(x => x.id === S.cur.id) || {};
-  $("#title").textContent = `${g.champion || "Game"}${g.result ? " - " + g.result : ""}`;
+  const name = g.champion || "Game", title = $("#title");
+  if (title.textContent !== name + (g.result ? " - " + g.result : "")) {   // (left alone otherwise: it may be fading in)
+    title.textContent = name;
+    if (g.result) {
+      const res = document.createElement("span"); res.textContent = " - " + g.result; title.append(res);
+      if (resultCame) fadeIn(res);
+    }
+  }
   const about = [g.mode, (S.cur.startedAt || "").replace("T", " ").slice(0, 16), g.duration ? fmtClock(g.duration) : "", g.kda, g.hasVideo ? fmtBytes(g.sizeBytes) : "no video"].filter(Boolean).join(" · ");
   $("#meta").textContent = about; $("#meta").title = about;   // (the title: a narrow window cuts the line off)
   $("#gameActions").hidden = false;

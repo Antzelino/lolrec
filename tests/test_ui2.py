@@ -399,6 +399,26 @@ with sync_playwright() as p:
     ok(until(pg, f"S.cur && S.cur.id === '{ids[-1]}'"), "a game that was just saved opens by itself, also in a window that only looks much later")
     ok(pg.is_visible("#p-games") and pg.evaluate(f"document.querySelector('#glist .item.sel')?.dataset.id === '{ids[-1]}'"),
        "... with History in front and that game selected, as if it had been clicked")
+    # ---------- a result that arrives later (asked of the League client) shows at once, in the list and the open game's header
+    record = PROJ / "library" / "games" / f"{ids[-1]}.json"
+    kept = record.read_text(encoding="utf-8")
+    was = json.loads(kept)["result"]
+    new = "Lose" if was == "Win" else "Win"
+    record.write_text(json.dumps({**json.loads(kept), "result": None}), encoding="utf-8")
+    pg.evaluate("loadGames()")               # listed as "?" first
+    ok(pg.inner_text("#glist .item.sel .res") == "?", "a game without a result is listed with a question mark")
+    record.write_text(json.dumps({**json.loads(kept), "result": new}), encoding="utf-8")
+    pg.evaluate("""window.fades = []; document.addEventListener('animationstart', e => fades.push(
+        `${e.animationName} ${getComputedStyle(e.target).animationDuration} ${e.target.closest('#title') ? 'header' : 'row'}`))""")
+    pg.unroute("**/api/status")
+    pg.route("**/api/status", lambda r: r.fulfill(json={"recorder": True, "state": "waiting", "library": 1}))
+    pg.evaluate("loadStatus()")              # what the status stream sends when a record has changed (no click, no timer: the page counts as hidden)
+    ok(until(pg, f"document.querySelector('#glist .item.sel .res').textContent === '{new}' && document.getElementById('title').textContent.endsWith('{new}')"),
+       f"a result filled in later shows without doing anything ({was} -> {new}): {pg.inner_text('#title')!r}")
+    until(pg, "fades.some(f => f.startsWith('came') && f.endsWith('header'))")
+    got = pg.evaluate("fades")
+    ok({"came 0.5s row", "came 0.5s header"} <= set(got), f"... and fades in, in the row and the header: {got}")
+    record.write_text(kept, encoding="utf-8")
     pg.evaluate("delete document.hidden")    # (the page looks by itself again)
     b.close()
 

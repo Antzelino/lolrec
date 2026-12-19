@@ -326,5 +326,88 @@ ok(woke.get("seq") == status_mod.snapshot()["seq"] != seq and woke["at"] - chang
    f"status: a change wakes it at once ({(woke.get('at', 0) - changed_at) * 1000:.0f} ms)")
 status_mod.set_state(None)
 
+# ---------------------------------------------------------------- Win / Lose from the League client (no "GameEnd" seen)
+import base64, http.server, os                      # noqa: E402,E401
+from datetime import datetime, timezone             # noqa: E402
+from lolrec import clientresult, storage            # noqa: E402
+
+started = time.time()
+
+
+def played(ago, length, win):
+    return {"gameCreationDate": datetime.fromtimestamp(started - ago, timezone.utc).isoformat().replace("+00:00", "Z"),
+            "gameDuration": length, "participants": [{"stats": {"win": win}}]}
+
+
+history = [played(1500, 1131, True), played(7, 700, True)]       # an earlier game as long, and a recent one of another length
+ok(clientresult.pick(history, started, 1131) is None, "result: another game's result is never taken")
+ok(clientresult.pick([*history, played(7, 1131, False)], started, 1130.6) == "Lose", "result: this game's is")
+asked = []
+server = {"ready_after": 2, "account": "Tester", "games": [played(7, 1131, False), *history]}
+
+
+class Client(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def do_GET(self):
+        if "current-summoner/matches" in self.path:
+            asked.append(self.headers.get("Authorization"))
+            body = {"games": {"games": server["games"] if len(asked) > server["ready_after"] else history}}
+        else:
+            body = {"gameName": server["account"]}
+        self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(body).encode())
+
+
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 29993), Client)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+lock = PROJ / "lockfile"
+lock.write_text("LeagueClient:1:29993:secret-word:http")
+os.environ["LOLREC_TEST_LOCKFILE"] = str(lock)
+record = lambda gid: read_json(storage.game_record_path(gid))
+
+
+def game(gid, length=1131, riot="Tester#EUW", **kw):
+    storage.save_game({"id": gid, "result": None, "status": "complete", "duration": length, "me": {"index": 0},
+                       "startedAt": datetime.fromtimestamp(started).isoformat(), "players": [{"riotId": riot}], **kw})
+
+
+told = []
+game("g1")
+changes = status_mod.snapshot()["library"]
+clientresult.fill_in("g1", started, 1131.0, done=told.append, tries=200, every=0.05).join(30)
+got = record("g1")
+ok(got["result"] == "Lose" and got["resultAsked"] and got["status"] == "complete" and len(asked) == 3,
+   f"result: asked until the client has the game, then written into the record ({got['result']}, asked {len(asked)} times)")
+ok(status_mod.snapshot()["library"] == changes + 1, "result: the viewer's page is told that a game changed")
+ok(told == ["Lose"] and not clientresult.busy(), f"result: and only then the notification is sent, with it: {told}")
+ok(asked[0] == "Basic " + base64.b64encode(b"riot:secret-word").decode(), "result: with the lockfile's password")
+
+stop = threading.Event()
+game("g2")                          # in the history
+game("g3", length=500)              # not in it
+game("g4", riot="Smurf#EUW")        # another account's
+asked.clear(); server["ready_after"] = 0
+clientresult.catch_up(stop, every=0.05).join(30)
+ok((record("g2")["result"], record("g2")["resultAsked"]) == ("Lose", True), "at start: an older game gets its result")
+ok(record("g3")["result"] is None and record("g3")["resultAsked"], "at start: one the history lacks is noted as asked")
+ok(record("g4").get("resultAsked") is None, "at start: another account's game is left for when that account is signed in")
+server["account"] = "Smurf"
+clientresult.catch_up(stop, every=0.05).join(30)
+ok(record("g4")["result"] == "Lose", "at start: and gets it then")
+asked.clear()
+ok(clientresult.catch_up(stop) is None and not asked, "at start: a game already asked about is never asked about again")
+srv.shutdown()
+
+# the client is not there: the notification is sent all the same, and the game is looked up at a later start
+lock.unlink()
+told.clear(); game("g5")
+clientresult.fill_in("g5", started, 1131.0, done=told.append, tries=200, every=0.01).join(30)
+ok(told == [None] and record("g5").get("resultAsked") is None, "result: no client = notification without it, and not noted as asked")
+waiting = clientresult.catch_up(stop, every=0.01)
+stop.set(); waiting.join(30)
+ok(not waiting.is_alive() and record("g5").get("resultAsked") is None, "at start: waits for the client until lolrec closes")
+logged = "".join(p.read_text(encoding="utf-8") for p in (PROJ / "logs").glob("*.log"))
+ok("secret-word" not in logged, "result: the password is never logged")
+
 print(f"{res.count(True)} passed, {res.count(False)} failed")
 raise SystemExit(1 if False in res else 0)

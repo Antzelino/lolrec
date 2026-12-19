@@ -11,7 +11,7 @@ _lock = threading.Lock()
 _changed = threading.Condition(_lock)    # the viewer's page waits on this (see wait_change): it hears of a change at once
 _seq = 0                                 # goes up with every change the page shows
 _listeners: list = []
-_now = {"state": None, "champion": None, "mode": None, "since": None, "warning": None, "recorder": False}
+_now = {"state": None, "champion": None, "mode": None, "since": None, "warning": None, "recorder": False, "library": 0}
 
 # state: None (no recorder in this process) | "waiting" | "loading" (game process seen, recording the loading
 # screen) | "recording" (the game is running) | "saving" (game over, storing the video)
@@ -50,6 +50,13 @@ def request_show(game_id: str) -> None:
         _show.update(id=game_id, n=_show["n"] + 1, at=time.time())
         _bump()
     log(f"Asked the viewer to show {game_id}.")
+
+
+def library_changed() -> None:
+    """A game's record changed in the background (its result arrived): the viewer's page loads its list again."""
+    with _lock:
+        _now["library"] += 1
+        _bump()
 
 
 def set_recorder(on: bool) -> None:

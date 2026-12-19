@@ -96,6 +96,11 @@ every point is answered (fixed, or explained why not).
   replay); League's `/replay/playback` answers only with `EnableReplayApi=1` in game.cfg (off by default). **Never ask for
   more than `PROCESS_QUERY_LIMITED_INFORMATION` on the game** (anti-cheat; the README promises no memory is read): psutil's
   `cmdline()` asks to read memory, so it is not used.
+- `lolrec/clientresult.py` - Win/Lose from the League client's local API (its `lockfile`; match history) - **only** when the
+  game closed without `GameEnd` (the owner's rule; clicking Continue early closes it within a fraction of a second). Unofficial
+  Riot API: declare it when registering for release. The "Game saved" notification waits for the answer (and comes anyway
+  without one). At start, games without a result are looked up once (`resultAsked` in the record: never again; not set if
+  the client never answered or another account is signed in) - the owner's rules. Never log the lockfile's password. Tests: `LOLREC_TEST_LOCKFILE`.
 - `lolrec/analyzers.py` - turns events into timeline markers (`kill`, `death`, `assist`, `multikill`, `*_other`). Adding a marker
   type = one `@analyzer` function; **bump `ANALYSIS_VERSION` whenever analyzer output changes** (games are re-analyzed on start).
   Multikills come from the game's own `Multikill` events (fake games in tests must send them), never from kill timing.

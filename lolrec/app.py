@@ -20,7 +20,7 @@ import traceback
 
 import psutil
 
-from . import clips, diag, move, proc, status, winsys
+from . import clientresult, clips, diag, move, proc, status, winsys
 from .config import ROOT, load_config, update_config
 from .launcher import CACHE, CHILD_LOCK, EXIT_QUIT, EXIT_RELAUNCH, EXIT_RESTART, LOG_FILE, FileLock
 from .util import log, test_desktop
@@ -119,7 +119,7 @@ class App:
     def idle(self) -> bool:
         """Nothing would be lost by restarting now: no game being recorded, no clip being made, no game running."""
         return (status.snapshot()["state"] in ("waiting", None) and not clips.busy() and not move.busy()
-                and not (proc.available() and proc.game_running()))
+                and not clientresult.busy() and not (proc.available() and proc.game_running()))
 
     def _watch_code(self) -> None:
         seen, changed, last = _code_files(), set(), 0.0
