@@ -120,7 +120,8 @@ copy of the game's files). lolrec downloads each once and keeps it. Offline, a c
 Clips start and end on exactly the frames you chose. You can make one while you play: the game gets the processor first, the
 clip whatever it leaves. Clips appear in the **Clips** tab, where you can play, rename and delete
 them. **Copy file** puts the clip on the clipboard (the button shows it worked): press Ctrl+V in Discord, WhatsApp Web and so on. **Show in folder** opens it
-in Explorer.
+in Explorer. You can also **drag a clip** from the list straight into a chat, an email or a folder, as you would drag
+the file itself.
 
 ## Storage and clean-up
 

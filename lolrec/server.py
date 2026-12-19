@@ -17,7 +17,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.serving import ThreadedWSGIServer
 
 from lolrec import clips as clipmod
-from lolrec import icon, icons, move, status, version, winsys
+from lolrec import filedrag, icon, icons, move, status, version, winsys
 from lolrec.config import BUNDLE, DATA, load_config, update_config
 from lolrec.ffmpegutil import find_ffmpeg, probe
 from lolrec.storage import (MOVING, delete_game, find_game, iter_games, library_path, plan_prune, prune, same_folder,
@@ -279,8 +279,7 @@ def _clip_or_404(cid):
 @app.get("/api/clips/<cid>/video")
 def api_clip_video(cid):
     mp4, _, _ = _clip_or_404(cid)
-    return send_file(mp4, conditional=True, as_attachment=request.args.get("download") == "1",
-                     download_name=mp4.name)
+    return send_file(mp4, conditional=True, download_name=mp4.name)
 
 
 @app.get("/api/clips/<cid>/thumb")
@@ -333,6 +332,14 @@ def api_clip_copy(cid):
         clipmod.copy_file_to_clipboard(mp4)
     except clipmod.ClipError as e:
         return err(str(e), 500)
+    return jsonify({"ok": True})
+
+
+@app.post("/api/clips/<cid>/drag")
+def api_clip_drag(cid):
+    """The clip is being dragged in the window: carry that on as a drag of the file itself (see filedrag.py)."""
+    mp4, _, _ = _clip_or_404(cid)
+    filedrag.start(mp4)
     return jsonify({"ok": True})
 
 

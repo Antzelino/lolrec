@@ -1111,15 +1111,13 @@ $("#dcForm").onsubmit = async e => {
     v.addEventListener("loadedmetadata", () => { v.currentTime = at; if (playing) v.play().catch(() => {}); }, {once: true});
   }
 };
-// drag a clip out of the page onto Discord / a folder / the desktop (Chrome and Edge support dragging a download out)
-function dragClip(e, c) {
-  if (!c) return;
-  const url = `${location.origin}/api/clips/${enc(c.id)}/video?download=1`, name = (c.name || "clip").replace(/[\\/:*?"<>|]/g, "_") + ".mp4";
-  e.dataTransfer.effectAllowed = "copy";
-  e.dataTransfer.setData("DownloadURL", `video/mp4:${name}:${url}`);
-  e.dataTransfer.setData("text/uri-list", url);
-}
-$("#clist").addEventListener("dragstart", e => { const it = e.target.closest(".item[data-i]"); if (it) dragClip(e, clipsCache[+it.dataset.i]); });
+// drag a clip into a chat, a folder, anywhere that takes a file. A page can only drag a download (which only folders
+// take), so it stops its own drag and lolrec carries on with the file itself, while the button is still held.
+$("#clist").addEventListener("dragstart", e => {
+  const it = e.target.closest(".item[data-i]"), c = it && clipsCache[+it.dataset.i];
+  e.preventDefault();
+  if (c) api(`/api/clips/${enc(c.id)}/drag`, {method: "POST"}).catch(err => toast(err.message, true));
+});
 $("#dcClose").onclick = () => $("#dlgClip").close();
 $("#dlgClip").addEventListener("close", () => { const v = $("#dcVideo"); v.pause(); v.removeAttribute("src"); v.load(); });
 $("#dcFolder").onclick = () => openClipId && api(`/api/clips/${enc(openClipId)}/reveal`, {method: "POST"}).catch(e => toast(e.message, true));

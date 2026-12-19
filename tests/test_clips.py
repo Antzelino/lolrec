@@ -6,10 +6,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import PROJ, SHOTS, BASE, DESKTOP_LOG, ffmpeg
 FFMPEG = ffmpeg()
 import requests
-import json, re, shutil, subprocess
+import ctypes, json, re, shutil, struct, subprocess
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from web import settle, until, watch
+sys.path.insert(0, str(PROJ))
+from lolrec import filedrag
 
 errors, results = [], []
 def ok(c, m):
@@ -173,9 +175,25 @@ with sync_playwright() as p:
     ok(pg.get_attribute("#dcVideo", "disablepictureinpicture") is not None, "no Picture-in-picture / Enhance buttons over a playing clip")
     pg.click("#dcDelete"); pg.click("#askOk"); until(pg, "document.querySelectorAll('#clist .clipitem').length === 1"); settle(pg)
     ok(len(pg.query_selector_all("#clist .clipitem")) == 1, "deleting a clip removes it")
-    got = pg.evaluate("""(() => { const it = document.querySelector('#clist .clipitem'); const dt = new DataTransfer();
-        it.dispatchEvent(new DragEvent('dragstart', {bubbles: true, dataTransfer: dt})); return [it.draggable, dt.getData('DownloadURL')]; })()""")
-    ok(got[0] and got[1].startswith("video/mp4:") and "/api/clips/" in got[1] and got[1].endswith("download=1"), f"clips can be dragged out: {got[1][:90]}")
+    # ---------- dragging a clip: the page stops its own drag and lolrec drags the file itself (tests only note it)
+    with pg.expect_response(lambda r: r.url.endswith("/drag")) as answer:
+        stopped = pg.evaluate("""(() => { const it = document.querySelector('#clist .clipitem');
+            return !it.dispatchEvent(new DragEvent('dragstart', {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()})); })()""")
+    dragged = [l for l in DESKTOP_LOG.read_text(encoding="utf-8").splitlines() if "drag-file" in l]
+    ok(stopped and answer.value.ok and len(dragged) == 1 and str(cdir) in dragged[0] and dragged[0].endswith(".mp4"),
+       f"dragging a clip drags the file itself: {dragged}")
+    # ... and Windows takes such a file for a drag, comma and accents in its name too
+    odd = cdir.parent / "drag, check é.mp4"
+    odd.write_bytes(b"x")
+    ole = ctypes.WinDLL("ole32")
+    ole.OleInitialize(None)
+    data = filedrag.data_object(odd)
+    files_wanted = (ctypes.c_void_p * 4)()                       # FORMATETC: a list of files, in memory
+    ctypes.memmove(files_wanted, struct.pack("<H6xQIiI4x", 15, 0, 1, -1, 1), 32)
+    ok(filedrag._method(data, 5, ctypes.c_void_p)(data, files_wanted) == 0, "the drag carries the file (CF_HDROP)")
+    filedrag._method(data, 2)(data)
+    ole.OleUninitialize()
+    odd.unlink()
     pg.click("#tabs [data-tab=games]")
     b.close()
 

@@ -129,6 +129,9 @@ every point is answered (fixed, or explained why not).
   "Show in folder" is `explorer /select,"<path>"` with the path always in quotes (unquoted, a comma ends it: This PC opened).
   Not `SHOpenFolderAndSelectItems`: the owner uses File Pilot for folders, and it then opens File Pilot without selecting the
   file and gives up after 20 s (E_ABORT).
+- `lolrec/filedrag.py` - dragging a clip out of the window as a real file drag (the page cancels its own `dragstart` and
+  posts `/api/clips/<id>/drag`; `SHDoDragDrop` on a thread whose input is joined to the window's, while the button is held).
+  Copy only, never move. Tests only log it; the real thing needs the real mouse (checked by hand).
 - `lolrec/icons.py` - champion icons from Riot Data Dragon, and turret/minion/monster pictures from Community Dragon (fan-run
   copy of the game's files; Data Dragon has none), cached in `cache/` by the server (the browser never contacts Riot).
   A picture on disk is served without waiting; a download waits only for one of the same picture (one slow download used to
